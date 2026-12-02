@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { supabase } from '../lib/supabase';
 import {
@@ -12,10 +12,87 @@ import {
 } from '../api/messagesApi';
 import { RoomMessage, SendMessageInput, UpdateMessageInput, PinnedListing } from '../types/messages.types';
 import { logger } from '../lib/logger';
+import {
+  getSyncTracker,
+  mergeLatestPage,
+  mergeOlderPage,
+  removeById,
+  sortByCreatedAt,
+  upsertSorted,
+} from '../lib/messageMerge';
 
 const log = logger.scope('useMessages');
 
-const authorProfileCache = new Map<string, { authorName: string; authorAvatar: string | null; isPhoneHidden: boolean }>();
+/** Oda mesajlarında tek seferde çekilen mesaj sayısı (ilk açılış ve her eski sayfa). */
+export const ROOM_MESSAGES_PAGE_SIZE = 50;
+
+/**
+ * Realtime yedeği: kanal sessizce olay kaçırırsa (ör. sunucu tarafında silme olayı henüz
+ * yayınlanmıyorsa) son sayfa bu aralıkla tazelenir. Uygulama arka plandayken çalışmaz
+ * (focusManager AppState'e bağlı). Kopma/yeniden bağlanma ayrıca anında telafi edilir.
+ */
+const ROOM_MESSAGES_REFETCH_INTERVAL = 30_000;
+
+const PLACEHOLDER_AUTHOR = 'Kullanıcı';
+
+type AuthorProfile = { authorName: string; authorAvatar: string | null; isPhoneHidden: boolean };
+
+const authorProfileCache = new Map<string, AuthorProfile>();
+const authorProfileInflight = new Map<string, Promise<AuthorProfile | null>>();
+
+const roomAccessors = {
+  getId: (m: RoomMessage) => m.id,
+  getCreatedAt: (m: RoomMessage) => m.createdAt,
+};
+
+const isTempMessage = (m: RoomMessage) => m.id.startsWith('temp_');
+
+const replySnippet = (m: RoomMessage) =>
+  m.body || (m.type === 'image' ? '📷 Fotoğraf' : m.type === 'audio' ? '🎤 Ses' : '📍 Konum');
+
+/** Profil sorgusu; aynı kullanıcı için eşzamanlı istekleri tek istekte birleştirir. */
+const loadAuthorProfile = (userId: string): Promise<AuthorProfile | null> => {
+  const cached = authorProfileCache.get(userId);
+  if (cached) return Promise.resolve(cached);
+  const inflight = authorProfileInflight.get(userId);
+  if (inflight) return inflight;
+
+  const request = (async () => {
+    try {
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('first_name, last_name, avatar_url, hide_phone')
+        .eq('id', userId)
+        .maybeSingle();
+      const profile: AuthorProfile = {
+        authorName: prof?.first_name
+          ? `${prof.first_name} ${prof.last_name ?? ''}`.trim() || PLACEHOLDER_AUTHOR
+          : PLACEHOLDER_AUTHOR,
+        authorAvatar: prof?.avatar_url ?? null,
+        isPhoneHidden: prof && typeof prof.hide_phone === 'boolean' ? prof.hide_phone : true,
+      };
+      authorProfileCache.set(userId, profile);
+      return profile;
+    } catch {
+      return null;
+    } finally {
+      authorProfileInflight.delete(userId);
+    }
+  })();
+  authorProfileInflight.set(userId, request);
+  return request;
+};
+
+/** Listede aynı yazarın sunucudan gelmiş bir mesajı varsa profil bilgisini oradan al (sorgusuz). */
+const profileFromList = (list: readonly RoomMessage[], userId: string): AuthorProfile | null => {
+  const known = list.find((m) => m.userId === userId && !isTempMessage(m) && m.userName !== PLACEHOLDER_AUTHOR);
+  if (!known) return null;
+  return {
+    authorName: known.userName,
+    authorAvatar: known.userAvatarUrl ?? null,
+    isPhoneHidden: known.isUserPhoneHidden ?? true,
+  };
+};
 
 export const messageKeys = {
   all: ['messages'] as const,
@@ -23,51 +100,106 @@ export const messageKeys = {
   pinned: (roomId: number) => [...messageKeys.all, 'pinned', roomId] as const,
 };
 
+const roomTracker = (roomId: number) => getSyncTracker(`room:${roomId}`);
+
 export const useRoomMessages = (roomId: number) => {
   const queryClient = useQueryClient();
-  const [hasMore, setHasMore] = useState(true);
+  // hasMore oda bazında tutulur; oda değişince efekt gerekmeden varsayılana (true) döner
+  const [hasMoreState, setHasMoreState] = useState<{ roomId: number; value: boolean }>({
+    roomId,
+    value: true,
+  });
+  const hasMore = hasMoreState.roomId === roomId ? hasMoreState.value : true;
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
 
   const query = useQuery({
     queryKey: messageKeys.room(roomId),
-    queryFn: () => fetchRoomMessages(roomId, 500),
-    staleTime: 5_000,
+    queryFn: async () => {
+      const startedAt = Date.now();
+      const fresh = await fetchRoomMessages(roomId, ROOM_MESSAGES_PAGE_SIZE);
+      if (fresh.length < ROOM_MESSAGES_PAGE_SIZE) {
+        // Son sayfa bile dolmadıysa odanın bütün geçmişi elimizde
+        setHasMoreState({ roomId, value: false });
+      }
+      const tracker = roomTracker(roomId);
+      // Önbellek, istek bittiği andaki haliyle okunur: bu arada gelen realtime mesajları,
+      // bekleyen gönderimler ve yüklenmiş eski sayfalar korunur.
+      return mergeLatestPage(
+        queryClient.getQueryData<RoomMessage[]>(messageKeys.room(roomId)),
+        fresh,
+        {
+          ...roomAccessors,
+          pageSize: ROOM_MESSAGES_PAGE_SIZE,
+          isProtected: (m) => isTempMessage(m) || tracker.arrivedSince(m.id, startedAt),
+          isExcluded: (id) => tracker.isDeleted(id),
+        }
+      );
+    },
+    staleTime: 30_000,
     gcTime: 5 * 60_000,
     refetchOnMount: true,
-    placeholderData: (prev) => prev,
+    refetchInterval: ROOM_MESSAGES_REFETCH_INTERVAL,
   });
 
   const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore) return;
-    const current = queryClient.getQueryData<readonly RoomMessage[]>(messageKeys.room(roomId)) ?? [];
-    if (current.length === 0) return;
-    // Normal listede index 0 en eski mesajdır
-    const oldest = current[0];
+    if (loadingMoreRef.current || !hasMore) return;
+    const current = queryClient.getQueryData<RoomMessage[]>(messageKeys.room(roomId)) ?? [];
+    // Liste createdAt'e göre artan sıralı: ilk sunucu mesajı en eskidir
+    const oldest = current.find((m) => !isTempMessage(m));
     if (!oldest?.createdAt) return;
 
+    loadingMoreRef.current = true;
+    setIsLoadingMore(true);
     try {
-      setIsLoadingMore(true);
-      const older = await fetchRoomMessages(roomId, 50, oldest.createdAt);
-      if (older.length < 50) setHasMore(false);
+      const older = await fetchRoomMessages(roomId, ROOM_MESSAGES_PAGE_SIZE, oldest.createdAt);
+      if (older.length < ROOM_MESSAGES_PAGE_SIZE) {
+        setHasMoreState({ roomId, value: false });
+      }
       if (older.length > 0) {
-        queryClient.setQueryData<RoomMessage[]>(
-          messageKeys.room(roomId),
-          (old = []) => {
-            const existingIds = new Set(old.map((m) => m.id));
-            const fresh = older.filter((m) => !existingIds.has(m.id));
-            // Daha eski mesajlar listenin başına eklenir
-            return [...fresh, ...old];
-          }
+        const tracker = roomTracker(roomId);
+        queryClient.setQueryData<RoomMessage[]>(messageKeys.room(roomId), (old) =>
+          mergeOlderPage(old, older, { ...roomAccessors, isExcluded: (id) => tracker.isDeleted(id) })
         );
       }
+    } catch (err) {
+      log.warn(`[loadMore] Eski mesajlar yüklenemedi, roomId=${roomId}:`, err);
     } finally {
+      loadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
-  }, [roomId, queryClient, isLoadingMore, hasMore]);
+  }, [roomId, queryClient, hasMore]);
 
   // Supabase Realtime — sadece aktif odanın kanalını dinle (PERFORMANCE_MOBILE 4.4 & RULES 4.2)
   useEffect(() => {
     if (!roomId) return;
+
+    const key = messageKeys.room(roomId);
+    const tracker = roomTracker(roomId);
+    let disposed = false;
+
+    // Kopma, yeniden bağlanma ve öne gelme olaylarını tek bir yenilemede birleştir
+    let resyncTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleResync = (reason: string) => {
+      if (disposed) return;
+      if (resyncTimer) clearTimeout(resyncTimer);
+      resyncTimer = setTimeout(() => {
+        resyncTimer = null;
+        if (disposed) return;
+        log.debug(`[Resync] roomId=${roomId} sebep=${reason}`);
+        queryClient.invalidateQueries({ queryKey: key });
+      }, 300);
+    };
+
+    const removeMessage = (id: string) => {
+      queryClient.setQueryData<RoomMessage[]>(key, (old) => (old ? removeById(old, id, roomAccessors.getId) : old));
+    };
+
+    const patchMessage = (id: string, patch: (m: RoomMessage) => RoomMessage) => {
+      queryClient.setQueryData<RoomMessage[]>(key, (old) =>
+        old ? old.map((m) => (m.id === id ? patch(m) : m)) : old
+      );
+    };
 
     const channelId = `room_messages_${roomId}_${Math.random().toString(36).substring(2, 8)}`;
     const channel = supabase
@@ -80,119 +212,109 @@ export const useRoomMessages = (roomId: number) => {
           table: 'messages',
           filter: `city_id=eq.${roomId}`,
         },
-        async (payload) => {
+        (payload) => {
           log.debug(`[Realtime] Yeni mesaj geldi, roomId=${roomId}:`, payload.new);
           const newMsg = payload.new as any;
           if (newMsg.is_deleted) return;
+          const id = String(newMsg.id);
+          tracker.markArrived(id);
 
-          // Mesaj sahibinin profil adını, avatarını ve telefon gizlilik durumunu çek
-          let authorName = 'Kullanıcı';
-          let isPhoneHidden = true;
-          let authorAvatar: string | null = null;
-
-          const cached = authorProfileCache.get(newMsg.user_id);
-          if (cached) {
-            authorName = cached.authorName;
-            isPhoneHidden = cached.isPhoneHidden;
-            authorAvatar = cached.authorAvatar;
-          } else {
-            try {
-              const { data: prof } = await supabase
-                .from('profiles')
-                .select('first_name, last_name, avatar_url, hide_phone')
-                .eq('id', newMsg.user_id)
-                .maybeSingle();
-              if (prof?.first_name) {
-                authorName = `${prof.first_name} ${prof.last_name ?? ''}`.trim() || 'Kullanıcı';
-              }
-              if (prof?.avatar_url) {
-                authorAvatar = prof.avatar_url;
-              }
-              if (prof && typeof prof.hide_phone === 'boolean') {
-                isPhoneHidden = prof.hide_phone;
-              }
-              authorProfileCache.set(newMsg.user_id, { authorName, authorAvatar, isPhoneHidden });
-            } catch {
-              // fallback 'Kullanıcı'
-            }
+          // Mesaj hiçbir sorguyu beklemeden hemen eklenir; eksik bilgi sonra yamanır.
+          const currentList = queryClient.getQueryData<RoomMessage[]>(key) ?? [];
+          const knownProfile =
+            authorProfileCache.get(newMsg.user_id) ?? profileFromList(currentList, newMsg.user_id);
+          if (knownProfile && !authorProfileCache.has(newMsg.user_id)) {
+            authorProfileCache.set(newMsg.user_id, knownProfile);
           }
 
-          let replyToMessage: { userName: string; body: string } | null = null;
-          if (newMsg.reply_to) {
-            const currentList = queryClient.getQueryData<RoomMessage[]>(messageKeys.room(roomId)) ?? [];
-            const parent = currentList.find((m) => m.id === String(newMsg.reply_to));
-            if (parent) {
-              replyToMessage = {
-                userName: parent.userName,
-                body: parent.body || (parent.type === 'image' ? '📷 Fotoğraf' : parent.type === 'audio' ? '🎤 Ses' : '📍 Konum'),
-              };
-            } else {
+          const parent = newMsg.reply_to
+            ? currentList.find((m) => m.id === String(newMsg.reply_to))
+            : undefined;
+          const replyToMessage = parent ? { userName: parent.userName, body: replySnippet(parent) } : null;
+
+          const formatted: RoomMessage = {
+            id,
+            roomId: newMsg.city_id,
+            userId: newMsg.user_id,
+            userName: knownProfile?.authorName ?? PLACEHOLDER_AUTHOR,
+            userAvatarUrl: knownProfile?.authorAvatar ?? null,
+            isUserPhoneHidden: knownProfile?.isPhoneHidden ?? true,
+            type: newMsg.type ?? 'text',
+            body: newMsg.body,
+            mediaPath: newMsg.media_key,
+            caption: newMsg.caption,
+            lat: newMsg.lat,
+            lng: newMsg.lng,
+            replyToId: newMsg.reply_to,
+            replyToMessage,
+            durationSec: newMsg.duration_sec,
+            isEdited: newMsg.is_edited ?? false,
+            createdAt: newMsg.created_at,
+          };
+
+          let matchedOwnTemp = false;
+          queryClient.setQueryData<RoomMessage[]>(key, (old = []) => {
+            if (old.some((m) => m.id === id)) return old;
+
+            // Kendi optimistic mesajımız ise id'sini güncelle ve replyToMessage'ı koru
+            const tempMatch = old.find(
+              (m) => isTempMessage(m) && m.userId === newMsg.user_id && m.body === newMsg.body
+            );
+            if (tempMatch) {
+              matchedOwnTemp = true;
+              return sortByCreatedAt(
+                old.map((m) =>
+                  m.id === tempMatch.id
+                    ? {
+                        ...m,
+                        id,
+                        createdAt: newMsg.created_at,
+                        replyToMessage: m.replyToMessage ?? replyToMessage,
+                      }
+                    : m
+                ),
+                roomAccessors.getCreatedAt
+              );
+            }
+            return upsertSorted(old, formatted, roomAccessors);
+          });
+          if (matchedOwnTemp) return;
+
+          if (!knownProfile) {
+            loadAuthorProfile(newMsg.user_id).then((profile) => {
+              if (!profile || disposed) return;
+              patchMessage(id, (m) => ({
+                ...m,
+                userName: profile.authorName,
+                userAvatarUrl: profile.authorAvatar,
+                isUserPhoneHidden: profile.isPhoneHidden,
+              }));
+            });
+          }
+
+          if (newMsg.reply_to && !parent) {
+            (async () => {
               try {
                 const { data: parentRow } = await supabase
                   .from('messages')
                   .select('id, body, type, user_id, profiles:user_id(first_name, last_name)')
                   .eq('id', newMsg.reply_to)
                   .maybeSingle();
-                if (parentRow) {
-                  const pProf = (parentRow as any).profiles;
-                  const pName = pProf ? `${pProf.first_name ?? ''} ${pProf.last_name ?? ''}`.trim() || 'Kullanıcı' : 'Kullanıcı';
-                  let pSnippet = parentRow.body;
-                  if (parentRow.type === 'image') pSnippet = '📷 Fotoğraf';
-                  else if (parentRow.type === 'audio') pSnippet = '🎤 Ses';
-                  else if (parentRow.type === 'location') pSnippet = '📍 Konum';
-                  replyToMessage = { userName: pName, body: pSnippet || '' };
-                }
-              } catch {}
-            }
-          }
-
-          queryClient.setQueryData<RoomMessage[]>(
-            messageKeys.room(roomId),
-            (old = []) => {
-              if (old.some((m) => m.id === String(newMsg.id))) {
-                return old;
-              }
-
-              // Kendi optimistic mesajımız ise id'sini güncelle ve replyToMessage'ı koru
-              const tempMatch = old.find(
-                (m) => m.id.startsWith('temp_') && m.userId === newMsg.user_id && m.body === newMsg.body
-              );
-              if (tempMatch) {
-                return old.map((m) =>
-                  m.id === tempMatch.id
-                    ? {
-                        ...m,
-                        id: String(newMsg.id),
-                        createdAt: newMsg.created_at,
-                        replyToMessage: m.replyToMessage ?? replyToMessage,
-                      }
-                    : m
+                if (!parentRow || disposed) return;
+                const pProf = (parentRow as any).profiles;
+                const pName = pProf
+                  ? `${pProf.first_name ?? ''} ${pProf.last_name ?? ''}`.trim() || PLACEHOLDER_AUTHOR
+                  : PLACEHOLDER_AUTHOR;
+                let pSnippet = parentRow.body;
+                if (parentRow.type === 'image') pSnippet = '📷 Fotoğraf';
+                else if (parentRow.type === 'audio') pSnippet = '🎤 Ses';
+                else if (parentRow.type === 'location') pSnippet = '📍 Konum';
+                patchMessage(id, (m) =>
+                  m.replyToMessage ? m : { ...m, replyToMessage: { userName: pName, body: pSnippet || '' } }
                 );
-              }
-
-              const formatted: RoomMessage = {
-                id: String(newMsg.id),
-                roomId: newMsg.city_id,
-                userId: newMsg.user_id,
-                userName: authorName,
-                userAvatarUrl: authorAvatar,
-                isUserPhoneHidden: isPhoneHidden,
-                type: newMsg.type ?? 'text',
-                body: newMsg.body,
-                mediaPath: newMsg.media_key,
-                caption: newMsg.caption,
-                lat: newMsg.lat,
-                lng: newMsg.lng,
-                replyToId: newMsg.reply_to,
-                replyToMessage,
-                durationSec: newMsg.duration_sec,
-                isEdited: newMsg.is_edited ?? false,
-                createdAt: newMsg.created_at,
-              };
-              // Normal listede yeni mesaj listenin sonuna (en alta) eklenir
-              return [...old, formatted];
-            }
-          );
+              } catch {}
+            })();
+          }
         }
       )
       .on(
@@ -206,55 +328,55 @@ export const useRoomMessages = (roomId: number) => {
         (payload) => {
           log.debug(`[Realtime] Mesaj güncellendi, roomId=${roomId}:`, payload.new);
           const updatedMsg = payload.new as any;
-          queryClient.setQueryData<RoomMessage[]>(
-            messageKeys.room(roomId),
-            (old = []) => {
-              if (updatedMsg.is_deleted) {
-                return old.filter((m) => m.id !== String(updatedMsg.id));
-              }
-              return old.map((m) =>
-                m.id === String(updatedMsg.id)
-                  ? {
-                    ...m,
-                    body: updatedMsg.body,
-                    caption: updatedMsg.caption,
-                    isEdited: updatedMsg.is_edited ?? m.isEdited,
-                  }
-                  : m
-              );
-            }
-          );
+          const id = String(updatedMsg.id);
+          if (updatedMsg.is_deleted) {
+            removeMessage(id);
+            return;
+          }
+          patchMessage(id, (m) => ({
+            ...m,
+            body: updatedMsg.body ?? m.body,
+            caption: updatedMsg.caption,
+            isEdited: updatedMsg.is_edited ?? m.isEdited,
+          }));
         }
       )
+      // DELETE olayları Postgres sınırlaması nedeniyle filtrelenemez: tabloyu filtresiz dinleyip
+      // id bu odanın önbelleğinde varsa çıkarıyoruz (RLS'li tabloda payload.old sadece id içerir).
       .on(
         'postgres_changes',
         {
           event: 'DELETE',
           schema: 'public',
           table: 'messages',
-          filter: `city_id=eq.${roomId}`,
         },
         (payload) => {
-          log.debug(`[Realtime] Mesaj silindi (DELETE), roomId=${roomId}:`, payload.old);
-          const deletedId = String((payload.old as any)?.id);
-          queryClient.setQueryData<RoomMessage[]>(
-            messageKeys.room(roomId),
-            (old = []) => old.filter((m) => m.id !== deletedId)
-          );
+          const rawId = (payload.old as any)?.id;
+          if (rawId == null) return;
+          log.debug(`[Realtime] Mesaj silindi (DELETE), id=${rawId}`);
+          removeMessage(String(rawId));
         }
       )
       .subscribe((status, err) => {
+        if (disposed) return;
         log.info(`[Realtime] room_messages_${roomId} durumu: ${status}`);
         if (err) log.error(`[Realtime] Abone HATASI:`, err.message);
+        if (status === 'SUBSCRIBED') {
+          // İlk abonelikte ve her yeniden bağlanmada aradaki boşluğu kapat:
+          // abonelik kurulmadan / bağlantı kopukken yazılan mesajlar realtime ile gelmez.
+          scheduleResync('subscribed');
+        }
       });
 
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        queryClient.invalidateQueries({ queryKey: messageKeys.room(roomId) });
+        scheduleResync('app-active');
       }
     });
 
     return () => {
+      disposed = true;
+      if (resyncTimer) clearTimeout(resyncTimer);
       appStateSub.remove();
       log.debug(`Kanal kaldırılıyor: ${channelId}`);
       supabase.removeChannel(channel);
@@ -315,6 +437,10 @@ export const usePinnedListings = (roomId: number) => {
   return query;
 };
 
+// Not: Aşağıdaki mutasyonlar bilerek cancelQueries çağırmaz. queryFn sonucu önbellekle
+// birleştirildiği için devam eden bir yenileme optimistic değişikliği ezmez; iptal etmek ise
+// kopma/öne gelme telafi yenilemesini öldürüyordu.
+
 export const useSendMessage = (roomId: number) => {
   const queryClient = useQueryClient();
 
@@ -331,27 +457,20 @@ export const useSendMessage = (roomId: number) => {
       input: SendMessageInput;
     }) => sendMessage(userId, userName, input, userAvatarUrl),
     // Optimistic Update
-    onMutate: async ({ userId, userName, userAvatarUrl, input }) => {
-      await queryClient.cancelQueries({ queryKey: messageKeys.room(roomId) });
-
-      const previousMessages = queryClient.getQueryData<RoomMessage[]>(
-        messageKeys.room(roomId)
-      );
+    onMutate: ({ userId, userName, userAvatarUrl, input }) => {
+      const currentMessages = queryClient.getQueryData<RoomMessage[]>(messageKeys.room(roomId));
 
       let replyToMessage: { userName: string; body: string } | null = input.replyToMessage ?? null;
-      if (!replyToMessage && input.replyToId && previousMessages) {
-        const parent = previousMessages.find((m) => m.id === input.replyToId);
+      if (!replyToMessage && input.replyToId && currentMessages) {
+        const parent = currentMessages.find((m) => m.id === input.replyToId);
         if (parent) {
-          replyToMessage = {
-            userName: parent.userName,
-            body: parent.body || (parent.type === 'image' ? '📷 Fotoğraf' : parent.type === 'audio' ? '🎤 Ses' : '📍 Konum'),
-          };
+          replyToMessage = { userName: parent.userName, body: replySnippet(parent) };
         }
       }
 
       input.replyToMessage = replyToMessage;
 
-      const tempId = `temp_${Date.now()}`;
+      const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
       const optimisticMessage: RoomMessage = {
         id: tempId,
         roomId: input.roomId,
@@ -376,29 +495,36 @@ export const useSendMessage = (roomId: number) => {
         (old = []) => [...old, optimisticMessage]
       );
 
-      return { previousMessages, tempId };
+      return { tempId };
     },
     onError: (err, _, context) => {
-      log.error('[useSendMessage] HATA, rollback yapılıyor:', err);
-      if (context?.previousMessages) {
-        queryClient.setQueryData(messageKeys.room(roomId), context.previousMessages);
+      log.error('[useSendMessage] HATA, geçici mesaj kaldırılıyor:', err);
+      // Sadece kendi geçici mesajımızı çıkar; bu arada gelen diğer mesajlara dokunma
+      if (context?.tempId) {
+        queryClient.setQueryData<RoomMessage[]>(messageKeys.room(roomId), (old) =>
+          old ? removeById(old, context.tempId, roomAccessors.getId) : old
+        );
       }
     },
     onSuccess: (savedMessage, { input }, context) => {
+      roomTracker(roomId).markArrived(savedMessage.id);
       queryClient.setQueryData<RoomMessage[]>(
         messageKeys.room(roomId),
         (old = []) => {
           const existingTemp = old.find((m) => m.id === context?.tempId);
-          const replyToMessage = savedMessage.replyToMessage ?? existingTemp?.replyToMessage ?? input.replyToMessage ?? null;
-          const merged: RoomMessage = {
-            ...savedMessage,
-            replyToMessage,
-          };
-          const hasTemp = old.some((m) => m.id === context?.tempId);
-          const base = old.filter((m) => m.id !== savedMessage.id); // realtime çift eklemişse temizle
-          return hasTemp
-            ? base.map((m) => (m.id === context?.tempId ? merged : m))
-            : [...base, merged];
+          const existingReal = old.find((m) => m.id === savedMessage.id);
+          const replyToMessage =
+            savedMessage.replyToMessage ??
+            existingReal?.replyToMessage ??
+            existingTemp?.replyToMessage ??
+            input.replyToMessage ??
+            null;
+          const merged: RoomMessage = { ...savedMessage, replyToMessage };
+          // Geçiciyi çıkar, gerçek mesajı (realtime önce eklediyse yerinde) createdAt sırasına koy
+          const withoutTemp = context?.tempId
+            ? removeById(old, context.tempId, roomAccessors.getId)
+            : old;
+          return upsertSorted(withoutTemp, merged, roomAccessors);
         }
       );
     },
@@ -447,18 +573,25 @@ export const useDeleteMessage = (roomId: number) => {
 
   return useMutation({
     mutationFn: (messageId: string) => deleteRoomMessage(messageId),
-    onMutate: async (messageId) => {
-      await queryClient.cancelQueries({ queryKey: messageKeys.room(roomId) });
-      const previous = queryClient.getQueryData<RoomMessage[]>(messageKeys.room(roomId));
-      queryClient.setQueryData<RoomMessage[]>(
-        messageKeys.room(roomId),
-        (old = []) => old.filter((m) => m.id !== messageId)
+    onMutate: (messageId) => {
+      // Devam eden bir yenileme silinen mesajı geri getirmesin
+      roomTracker(roomId).markDeleted(messageId);
+      const removed = queryClient
+        .getQueryData<RoomMessage[]>(messageKeys.room(roomId))
+        ?.find((m) => m.id === messageId);
+      queryClient.setQueryData<RoomMessage[]>(messageKeys.room(roomId), (old) =>
+        old ? removeById(old, messageId, roomAccessors.getId) : old
       );
-      return { previous };
+      return { removed };
     },
-    onError: (_err, _msgId, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(messageKeys.room(roomId), context.previous);
+    onError: (_err, messageId, context) => {
+      // Sadece silinen mesajı geri koy
+      roomTracker(roomId).unmarkDeleted(messageId);
+      const removed = context?.removed;
+      if (removed) {
+        queryClient.setQueryData<RoomMessage[]>(messageKeys.room(roomId), (old = []) =>
+          upsertSorted(old, removed, roomAccessors)
+        );
       }
     },
   });
@@ -469,13 +602,14 @@ export const useEditMessage = (roomId: number) => {
 
   return useMutation({
     mutationFn: (input: UpdateMessageInput) => updateMessage(input),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: messageKeys.room(roomId) });
-      const previous = queryClient.getQueryData<RoomMessage[]>(messageKeys.room(roomId));
+    onMutate: (input) => {
+      const previous = queryClient
+        .getQueryData<RoomMessage[]>(messageKeys.room(roomId))
+        ?.find((m) => m.id === input.messageId);
       queryClient.setQueryData<RoomMessage[]>(
         messageKeys.room(roomId),
-        (old = []) =>
-          old.map((m) =>
+        (old) =>
+          old?.map((m) =>
             m.id === input.messageId
               ? {
                 ...m,
@@ -488,10 +622,21 @@ export const useEditMessage = (roomId: number) => {
       );
       return { previous };
     },
-    onError: (_err, _input, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(messageKeys.room(roomId), context.previous);
-      }
+    onError: (_err, input, context) => {
+      // Sadece düzenlenen mesajın eski metnini geri koy
+      const previous = context?.previous;
+      if (!previous) return;
+      queryClient.setQueryData<RoomMessage[]>(messageKeys.room(roomId), (old) =>
+        old?.map((m) =>
+          m.id === input.messageId
+            ? { ...m, body: previous.body, caption: previous.caption, isEdited: previous.isEdited }
+            : m
+        )
+      );
+    },
+    onSuccess: () => {
+      // Düzenleme sırasında başlamış bir yenileme eski metni getirmiş olabilir
+      queryClient.invalidateQueries({ queryKey: messageKeys.room(roomId) });
     },
   });
 };
