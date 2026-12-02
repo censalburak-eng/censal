@@ -11,6 +11,8 @@ import {
 const NEAR_BOTTOM_PX = 120;
 /** Üste bu kadar pikselden yakınsa eski sayfa istenir. */
 const NEAR_TOP_PX = 400;
+/** Eski sayfa istekleri arasında en az bu kadar beklenir (ör. çevrimdışıyken istek yağmurunu önler). */
+const REACH_TOP_COOLDOWN_MS = 1500;
 
 type UseChatScrollOptions<T> = {
   messages: readonly T[];
@@ -45,6 +47,7 @@ export function useChatScroll<T>({
   const prevLastIdRef = useRef<string | null>(null);
   const nearBottomRef = useRef(true);
   const scrollToIndexAttemptsRef = useRef(0);
+  const lastReachTopAtRef = useRef(0);
 
   // Durum, oda/sohbet anahtarıyla etiketlenir; anahtar değişince efekt gerekmeden sıfırlanır.
   const [scrollState, setScrollState] = useState<{
@@ -133,7 +136,11 @@ export function useChatScroll<T>({
       contentOffset.y < NEAR_TOP_PX &&
       contentSize.height > layoutMeasurement.height
     ) {
-      onReachTop();
+      const now = Date.now();
+      if (now - lastReachTopAtRef.current >= REACH_TOP_COOLDOWN_MS) {
+        lastReachTopAtRef.current = now;
+        onReachTop();
+      }
     }
   };
 

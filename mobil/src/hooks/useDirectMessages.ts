@@ -92,7 +92,12 @@ export const useBlockUser = () => {
 
   return useMutation({
     mutationFn: (blockedId: string) => blockUser(blockedId),
-    onSuccess: () => {
+    onSuccess: (_data, blockedId) => {
+      // Oda önbelleği yenilemede eski sayfaları koruduğu için engellenen kişinin daha önce
+      // yüklenmiş mesajlarını önbellekten de süz (sunucu RLS'i sadece yeni çekilenleri süzer).
+      qc.setQueriesData<{ userId: string }[]>({ queryKey: ['messages', 'room'] }, (old) =>
+        Array.isArray(old) ? old.filter((m) => m.userId !== blockedId) : old
+      );
       qc.invalidateQueries({ queryKey: dmKeys.blocked });
       qc.invalidateQueries({ queryKey: ['messages'] }); // Oda mesajları da filtrelensin
       qc.invalidateQueries({ queryKey: dmKeys.all });
@@ -107,6 +112,9 @@ export const useUnblockUser = () => {
     mutationFn: (blockedId: string) => unblockUser(blockedId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: dmKeys.blocked });
+      // Yüklenmiş eski oda sayfalarında engeli kalkan kişinin mesajları yok; birleştirme onları
+      // geri getirmeyeceği için oda önbelleğini sıfırla (açık oda baştan yüklenir).
+      qc.resetQueries({ queryKey: ['messages', 'room'] });
       qc.invalidateQueries({ queryKey: ['messages'] });
       qc.invalidateQueries({ queryKey: dmKeys.all });
     },
