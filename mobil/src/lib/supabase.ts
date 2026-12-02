@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
+import { AppState, Platform } from 'react-native';
 import { supabaseTelemetry } from './supabaseLogger';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
@@ -17,5 +18,18 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       supabaseTelemetry.interceptFetch(input as RequestInfo | URL, options as RequestInit),
   },
 });
+
+// Supabase'in React Native için önerdiği desen: uygulama öndeyken oturum token'ını otomatik
+// yenile, arka plandayken durdur. Arka planda zamanlayıcılar donduğu için token süresi dolmuş
+// olarak öne gelinebiliyor; startAutoRefresh öne gelir gelmez token'ı tazeler (realtime dahil).
+if (Platform.OS !== 'web') {
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      supabase.auth.startAutoRefresh();
+    } else {
+      supabase.auth.stopAutoRefresh();
+    }
+  });
+}
 
 export { supabaseTelemetry };
