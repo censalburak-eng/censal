@@ -352,7 +352,9 @@ export const fetchDirectMessages = async (
 
   if (error) {
     log.error('fetchDirectMessages HATA:', error.message, error.code, error.details);
-    return [];
+    // Boş liste döndürmek "sohbet boş" anlamına gelir ve önbellek birleştirmesinde
+    // mesajları silerdi; hata olarak bildir ki eldeki liste korunsun.
+    throw mapDatabaseError(error);
   }
 
   const rawList = data ?? [];
@@ -419,7 +421,7 @@ export const fetchDirectMessages = async (
     };
   });
 
-  // En yeni 50 mesajı çektik, normal chat listesi için kronolojik sıraya çeviriyoruz
+  // En yeni `limit` mesajı çektik (beforeCreatedAt verilmişse ondan eskileri), normal chat listesi için kronolojik sıraya çeviriyoruz
   return mapped.slice().reverse();
 };
 
