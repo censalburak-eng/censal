@@ -30,7 +30,7 @@ export const useRoomMessages = (roomId: number) => {
 
   const query = useQuery({
     queryKey: messageKeys.room(roomId),
-    queryFn: () => fetchRoomMessages(roomId, 50),
+    queryFn: () => fetchRoomMessages(roomId, 500),
     staleTime: 5_000,
     gcTime: 5 * 60_000,
     refetchOnMount: true,
