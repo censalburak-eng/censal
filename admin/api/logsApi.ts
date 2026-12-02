@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/client";
+import { queryAdminProfiles } from "./adminProfiles";
 
 export type AdminLog = {
   id: string;
@@ -24,12 +25,17 @@ export const logsApi = {
     const supabase = createClient();
     let logs: AdminLog[] = [];
 
-    // admin_logs_view joins auth.users to provide admin_email
-    const { data, error } = await supabase
-      .from("admin_logs_view")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(limit);
+    // admin_logs_view joins auth.users to provide admin_email.
+    // supabase/sql/03_admin_logs_view.sql uygulandıysa view'a doğrudan erişim kapalıdır;
+    // kayıtlar is_admin() kontrollü admin_get_logs RPC'sinden gelir. Uygulanmadıysa view okunur.
+    let { data, error } = await supabase.rpc("admin_get_logs", { p_limit: limit });
+    if (error) {
+      ({ data, error } = await supabase
+        .from("admin_logs_view")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(limit));
+    }
 
     if (error || !data) {
       // Fallback to direct admin_logs table if view isn't cached yet
@@ -44,7 +50,9 @@ export const logsApi = {
       logs = (data || []) as AdminLog[];
     }
 
-    // Profil veya admin bilgisi eksik olan satırları profiles tablosundan zenginleştir
+    // Profil veya admin bilgisi eksik olan satırları zenginleştir.
+    // profiles.phone artık boş (supabase/sql/01); view'daki target_phone da boş gelir,
+    // telefon admin_profiles'tan tamamlanır.
     const missingTargetIds = Array.from(
       new Set(
         logs
@@ -54,8 +62,7 @@ export const logsApi = {
                 l.target_type === "profile" ||
                 l.target_type === "users") &&
               l.target_id &&
-              !l.target_first_name &&
-              !l.target_phone
+              (!l.target_first_name || !l.target_phone)
           )
           .map((l) => l.target_id!)
       )
@@ -70,7 +77,7 @@ export const logsApi = {
                 l.target_type === "payment_requests" ||
                 l.action.toLowerCase().includes("payment")) &&
               (l.details as any)?.user_id &&
-              !l.target_first_name
+              (!l.target_first_name || !l.target_phone)
           )
           .map((l) => (l.details as any).user_id as string)
       )
@@ -88,10 +95,12 @@ export const logsApi = {
 
     if (allIdsToFetch.length > 0) {
       try {
-        const { data: profs } = await supabase
-          .from("profiles")
-          .select("id, first_name, last_name, phone, city_id, avatar_url")
-          .in("id", allIdsToFetch);
+        const { data: profs } = await queryAdminProfiles((table) =>
+          supabase
+            .from(table)
+            .select("id, first_name, last_name, phone, city_id, avatar_url")
+            .in("id", allIdsToFetch)
+        );
 
         if (profs && profs.length > 0) {
           const profMap = new Map(profs.map((p) => [p.id, p]));

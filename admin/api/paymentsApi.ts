@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/client';
+import { queryAdminProfiles } from './adminProfiles';
 
 export type PaymentRecord = {
   id: string;
@@ -70,7 +71,7 @@ export const paymentsApi = {
 
     const userIds = Array.from(new Set((requests || []).map((r) => r.user_id).filter(Boolean)));
     const profilesRes = userIds.length > 0
-      ? await supabase.from('profiles').select('id, first_name, last_name, phone').in('id', userIds)
+      ? await queryAdminProfiles((table) => supabase.from(table).select('id, first_name, last_name, phone').in('id', userIds))
       : { data: [] };
 
     const userMap = new Map<string, { first_name?: string | null; last_name?: string | null; phone?: string | null }>();
@@ -149,7 +150,7 @@ export const paymentsApi = {
     (reqsRes.data || []).forEach((r) => { if (r.user_id) userIds.add(r.user_id); });
 
     const profilesRes = userIds.size > 0
-      ? await supabase.from('profiles').select('id, first_name, last_name, phone').in('id', Array.from(userIds))
+      ? await queryAdminProfiles((table) => supabase.from(table).select('id, first_name, last_name, phone').in('id', Array.from(userIds)))
       : { data: [] };
 
     const userMap = new Map<string, { first_name?: string | null; last_name?: string | null; phone?: string | null }>();

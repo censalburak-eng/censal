@@ -109,6 +109,10 @@ export const CompleteProfileScreen: React.FC = () => {
       console.warn('[handleSave] Banned word check warning:', filterErr);
     }
 
+    // Telefon yalnızca kullanıcı değiştirdiyse gönderilir. Numara sunucuda ayrı ve korumalı
+    // tutulduğu için (supabase/sql/01) okunamadığı bir anda kaydetmek mevcut numarayı silmesin.
+    const isPhoneChanged = sanitizePhone(telefon) !== sanitizePhone(profile?.phone || '');
+
     // Hiçbir alan değişmemişse ağ isteği atma, doğrudan dön
     let isUnchanged = false;
     if (profile) {
@@ -118,7 +122,7 @@ export const CompleteProfileScreen: React.FC = () => {
         (CITIES_DATA.find((c) => c.name.toLowerCase() === (profile.sehir || '').trim().toLowerCase())?.id ?? 34);
       const isCityUnchanged = currentCityId === profileCityId;
 
-      const isPhoneUnchanged = sanitizePhone(telefon) === sanitizePhone(profile.phone || '');
+      const isPhoneUnchanged = !isPhoneChanged;
       const isHidePhoneUnchanged =
         Boolean(numaraGizli) === Boolean(profile.hide_phone ?? profile.numara_gizli ?? true);
       const isNameUnchanged =
@@ -145,7 +149,7 @@ export const CompleteProfileScreen: React.FC = () => {
           sehir: sehir.trim(),
           numara_gizli: numaraGizli,
           avatar_url: avatarUrl,
-          phone: sanitizePhone(telefon) || null,
+          phone: isPhoneChanged ? sanitizePhone(telefon) || null : undefined,
         },
       });
       goNext();

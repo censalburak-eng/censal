@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/client';
+import { queryAdminProfiles } from './adminProfiles';
 
 export type ReportItem = {
   id: string;
@@ -94,6 +95,32 @@ export const moderationApi = {
     (messagesRes.data || []).forEach((m: { id: string; body?: string | null; type?: 'text' | 'image' | 'audio' | 'location' | null; media_key?: string | null; duration_sec?: number | null; is_deleted?: boolean }) => {
       msgMap.set(m.id, m);
     });
+
+    // Silinen mesajların içeriği satırdan temizleniyor, orijinali admin'e özel arşivde
+    // (supabase/sql/02_silme_senkronu.sql). Şikayet edilen silinmiş mesajı arşivden doldur.
+    const deletedKeys = Array.from(msgMap.entries())
+      .filter(([, m]) => m.is_deleted)
+      .map(([key]) => key);
+    if (deletedKeys.length > 0) {
+      // Tablo yoksa (SQL uygulanmadıysa) hata sessizce yok sayılır; satırdaki içerik gösterilir
+      const { data: arsiv } = await supabase
+        .from('silinen_mesaj_arsivi')
+        .select('mesaj_id, icerik')
+        .eq('kaynak', 'messages')
+        .in('mesaj_id', deletedKeys.map(String));
+      (arsiv || []).forEach((a: { mesaj_id: string; icerik: { body?: string | null; type?: 'text' | 'image' | 'audio' | 'location' | null; media_key?: string | null; duration_sec?: number | null } | null }) => {
+        const key = deletedKeys.find((k) => String(k) === a.mesaj_id);
+        const current = key !== undefined ? msgMap.get(key) : undefined;
+        if (key === undefined || !current || !a.icerik) return;
+        msgMap.set(key, {
+          ...current,
+          body: a.icerik.body ?? current.body,
+          type: a.icerik.type ?? current.type,
+          media_key: a.icerik.media_key ?? current.media_key,
+          duration_sec: a.icerik.duration_sec ?? current.duration_sec,
+        });
+      });
+    }
 
     return reports.map((r) => {
       const rep = r.reporter_id ? userMap.get(r.reporter_id) : null;
@@ -209,7 +236,7 @@ export const moderationApi = {
         ? supabase.from('cities').select('id, name').in('id', cityIds)
         : { data: [] },
       userIds.length > 0
-        ? supabase.from('profiles').select('id, first_name, last_name, phone').in('id', userIds)
+        ? queryAdminProfiles((table) => supabase.from(table).select('id, first_name, last_name, phone').in('id', userIds))
         : { data: [] },
       msgIds.length > 0
         ? supabase.from('messages').select('id, body, type, media_key').in('id', msgIds)
@@ -272,7 +299,9 @@ export const moderationApi = {
     const userIds = Array.from(new Set(appeals.map((a) => a.user_id).filter(Boolean)));
 
     const profilesRes = userIds.length > 0
-      ? await supabase.from('profiles').select('id, is_banned, first_name, last_name, phone, banned_reason').in('id', userIds)
+      ? await queryAdminProfiles((table) =>
+          supabase.from(table).select('id, is_banned, first_name, last_name, phone, banned_reason').in('id', userIds)
+        )
       : { data: [] };
 
     const profileMap = new Map<string, { first_name?: string | null; last_name?: string | null; phone?: string | null; banned_reason?: string | null; is_banned?: boolean }>();
