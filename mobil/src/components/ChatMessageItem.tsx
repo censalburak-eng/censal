@@ -281,6 +281,9 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
         <Pressable
           onLongPress={handleLongPress}
           delayLongPress={300}
+          // Kaydırmaya başlarken parmağın altındaki balon anlık soluklaşmasın:
+          // basılı durumu ancak parmak bir süre sabit kalırsa devreye girer.
+          unstable_pressDelay={130}
           style={({ pressed }) => [
             {
               maxWidth: isCurrentUser ? "82%" : "76%",
@@ -293,11 +296,13 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
               paddingBottom: tokens.verticalScale(5),
               borderWidth: isCurrentUser ? 0 : 1,
               borderColor: bubbleBorder,
+              // Gölge yalnızca iOS'ta. Android'de elevation, asimetrik köşeli
+              // balonlar kayarken titreyen ince çizgiler bırakıyordu; balonlar
+              // zaten arka plan rengi ve kenarlıkla ayrışıyor.
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 1 },
               shadowOpacity: 0.12,
               shadowRadius: 1.5,
-              elevation: 1,
             },
             pressed && { opacity: 0.95 },
           ]}
@@ -392,6 +397,7 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
                   onPress={() => setIsImageModalVisible(true)}
                   onLongPress={handleLongPress}
                   delayLongPress={300}
+                  unstable_pressDelay={130}
                   accessibilityRole="imagebutton"
                   accessibilityLabel={message.caption ?? t.profile.photoPreview}
                   style={({ pressed }) => [
