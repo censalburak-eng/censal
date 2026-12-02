@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,7 @@ import {
   Platform,
   StatusBar,
   Linking,
-  Keyboard,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -25,6 +25,8 @@ import {
   useDeleteConversation,
 } from '../hooks/useDirectMessages';
 import { useUserPresence } from '../hooks/usePresence';
+import { useChatScroll } from '../hooks/useChatScroll';
+import { JumpToLatestButton } from '../components/JumpToLatestButton';
 import { useCreateReport } from '../hooks/useReports';
 import { useModal } from '../hooks/useModal';
 import { DirectMessage } from '../types/directMessages.types';
@@ -64,7 +66,15 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
   const presence = useUserPresence(otherUser?.id, otherUser?.last_seen_at);
 
   // Mesajlar ve Realtime
-  const { data: messages = [], isLoading, isError, refetch } = useDirectMessages(conversationId, user?.id);
+  const {
+    data: messages = [],
+    isLoading,
+    isError,
+    refetch,
+    loadMore,
+    hasMore,
+    isLoadingMore,
+  } = useDirectMessages(conversationId, user?.id);
   const sendMutation = useSendDirectMessage(conversationId);
   const deleteMutation = useDeleteDirectMessage(conversationId);
   const clearChatMutation = useClearConversation(conversationId, user?.id);
@@ -88,7 +98,25 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
   }, [blockedList, otherUser]);
 
   const [replyingTo, setReplyingTo] = useState<ChatReplyTarget | null>(null);
-  const flatListRef = useRef<FlatList>(null);
+
+  // Kaydırma: ilk açılışta alta git; yeni mesajda sadece kullanıcı zaten alttaysa ya da
+  // mesajı kendisi gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
+  const {
+    listRef: flatListRef,
+    onScroll: handleListScroll,
+    onContentSizeChange: handleListContentSizeChange,
+    onLayout: handleListLayout,
+    onScrollToIndexFailed: handleScrollToIndexFailed,
+    showJumpToLatest,
+    jumpToLatest,
+  } = useChatScroll<DirectMessage>({
+    messages,
+    getId: (m) => m.id,
+    isMine: (m) => !!user?.id && m.sender_id === user.id,
+    resetKey: conversationId,
+    onReachTop: loadMore,
+    canLoadOlder: hasMore && !isLoadingMore,
+  });
 
   const fullName = otherUser
     ? `${otherUser.first_name} ${otherUser.last_name}`.trim()
@@ -117,26 +145,6 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
       showInfo(t.common.error, getErrorText(err, t, t.errors.unknown)),
     [showInfo, t]
   );
-
-  // Yeni mesaj geldiğinde listeyi aşağı kaydır
-  useEffect(() => {
-    if (Array.isArray(messages) && messages.length > 0) {
-      const timer = setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [messages]);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const sub = Keyboard.addListener(showEvent, () => {
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    });
-    return () => sub.remove();
-  }, []);
 
   // ─── Mesaj Gönder: Metin ─────────────────────────────────
   const handleSendText = (text: string) => {
@@ -539,19 +547,6 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
     [user?.id, handleReply, handleMessageOptions]
   );
 
-  // Klavye açılınca otomatik en alta kaydır
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const sub = Keyboard.addListener(showEvent, () => {
-      if (messages.length > 0) {
-        setTimeout(() => {
-          flatListRef.current?.scrollToEnd({ animated: true });
-        }, 100);
-      }
-    });
-    return () => sub.remove();
-  }, [messages.length]);
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'left', 'right']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={colors.surface} />
@@ -576,35 +571,53 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
 
         {isLoading ? (
           <LoadingView />
-        ) : isError ? (
+        ) : isError && messages.length === 0 ? (
+          // Arka plan yenilemesi hata verirse eldeki mesajlar gösterilmeye devam eder
           <ErrorView
             title={t.roomDetail.loadFailed}
             onRetry={() => refetch()}
           />
         ) : (
-          <FlatList
-            ref={flatListRef}
-            data={Array.isArray(messages) ? messages : []}
-            keyExtractor={keyExtractor}
-            renderItem={renderMessageItem}
-            initialNumToRender={10}
-            windowSize={7}
-            maxToRenderPerBatch={10}
-            removeClippedSubviews={Platform.OS === 'android'}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentContainerStyle={{
-              paddingVertical: tokens.verticalScale(tokens.spacing.sm),
-              flexGrow: 1,
-            }}
-            ListEmptyComponent={
-              <EmptyView
-                icon="chatbubble-ellipses-outline"
-                title={t.directChat.emptyTitle}
-                subtitle={t.directChat.emptySubtitle}
-              />
-            }
-          />
+          <View style={{ flex: 1 }}>
+            <FlatList
+              ref={flatListRef}
+              data={Array.isArray(messages) ? messages : []}
+              keyExtractor={keyExtractor}
+              renderItem={renderMessageItem}
+              initialNumToRender={10}
+              windowSize={7}
+              maxToRenderPerBatch={10}
+              // Android'de kaydırırken titreme adayıydı; oda ekranıyla aynı şekilde kapalı
+              removeClippedSubviews={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              // Üste eski sayfa eklenince görünen mesaj yerinde kalsın
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              onScroll={handleListScroll}
+              scrollEventThrottle={50}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
+              onContentSizeChange={handleListContentSizeChange}
+              onLayout={handleListLayout}
+              // Sabit yükseklikli başlık: yükleme göstergesi açılıp kapanınca liste kaymaz
+              ListHeaderComponent={
+                <View style={{ height: 28, alignItems: 'center', justifyContent: 'center' }}>
+                  {isLoadingMore ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+                </View>
+              }
+              contentContainerStyle={{
+                paddingVertical: tokens.verticalScale(tokens.spacing.sm),
+                flexGrow: 1,
+              }}
+              ListEmptyComponent={
+                <EmptyView
+                  icon="chatbubble-ellipses-outline"
+                  title={t.directChat.emptyTitle}
+                  subtitle={t.directChat.emptySubtitle}
+                />
+              }
+            />
+            <JumpToLatestButton visible={showJumpToLatest} onPress={jumpToLatest} />
+          </View>
         )}
 
         {/* Engelli Uyarısı veya ChatInputBar */}

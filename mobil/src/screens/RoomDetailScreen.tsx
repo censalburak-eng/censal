@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from "react";
+import React, { useState, useCallback } from "react";
 import {
   View,
   FlatList,
@@ -6,7 +6,7 @@ import {
   Platform,
   StatusBar,
   Linking,
-  Keyboard,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -27,6 +27,8 @@ import { useEntitlement } from "../hooks/useEntitlement";
 import { useRevenueCat } from "../hooks/useRevenueCat";
 import { useRoomDetail } from "../hooks/useRooms";
 import { useRoomCounts, setMyRoom } from "../hooks/usePresence";
+import { useChatScroll } from "../hooks/useChatScroll";
+import { JumpToLatestButton } from "../components/JumpToLatestButton";
 import { useQueryClient } from "@tanstack/react-query";
 import { CITIES_DATA } from "../data/cities";
 import { RoomMessage, MessageType, PinnedListing } from "../types/messages.types";
@@ -89,7 +91,16 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
   const plateCode = roomDetail?.plateCode || city.plateCode;
   const maxPins = roomDetail?.maxPinnedLimit ?? 3;
 
-  const { data: messages = [], isLoading, isError, error, refetch, loadMore } = useRoomMessages(roomId);
+  const {
+    data: messages = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+    loadMore,
+    hasMore,
+    isLoadingMore,
+  } = useRoomMessages(roomId);
   const { data: pinnedListings = [] } = usePinnedListings(roomId);
 
 
@@ -115,45 +126,25 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
   const [pinningMessage, setPinningMessage] = useState<RoomMessage | null>(null);
   const [isPinnedListingsModalVisible, setIsPinnedListingsModalVisible] = useState(false);
   const [selectedPinnedListing, setSelectedPinnedListing] = useState<PinnedListing | null>(null);
-  const flatListRef = useRef<FlatList>(null);
-  const isInitialScrollDone = useRef(false);
-
-  useEffect(() => {
-    isInitialScrollDone.current = false;
-  }, [roomId]);
-
-  useEffect(() => {
-    if (messages.length > 0) {
-      if (!isInitialScrollDone.current) {
-        const t1 = setTimeout(() => {
-          flatListRef.current?.scrollToEnd({ animated: false });
-        }, 50);
-        const t2 = setTimeout(() => {
-          flatListRef.current?.scrollToEnd({ animated: false });
-          isInitialScrollDone.current = true;
-        }, 200);
-        return () => {
-          clearTimeout(t1);
-          clearTimeout(t2);
-        };
-      } else {
-        const timer = setTimeout(() => {
-          flatListRef.current?.scrollToEnd({ animated: true });
-        }, 80);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [messages.length]);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const sub = Keyboard.addListener(showEvent, () => {
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    });
-    return () => sub.remove();
-  }, []);
+  // Kaydırma: ilk açılışta alta git; yeni mesajda sadece kullanıcı zaten alttaysa ya da
+  // mesajı kendisi gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
+  const {
+    listRef: flatListRef,
+    onScroll: handleListScroll,
+    onContentSizeChange: handleListContentSizeChange,
+    onLayout: handleListLayout,
+    onScrollToIndexFailed: handleScrollToIndexFailed,
+    showJumpToLatest,
+    jumpToLatest,
+    scrollToIndex,
+  } = useChatScroll<RoomMessage>({
+    messages,
+    getId: (m) => m.id,
+    isMine: (m) => !!user?.id && m.userId === user.id,
+    resetKey: roomId,
+    onReachTop: loadMore,
+    canLoadOlder: hasMore && !isLoadingMore,
+  });
 
   // Tek tuşlu bilgi/hata modalı (tekrarı azaltır)
   const showInfo = (title: string, message: string) =>
@@ -217,7 +208,7 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
   const scrollToMessage = (messageId: string) => {
     const idx = (messages as RoomMessage[]).findIndex((m) => m.id === messageId);
     if (idx >= 0) {
-      flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.3 });
+      scrollToIndex(idx);
     }
   };
 
@@ -661,19 +652,6 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
     [user?.id, handleReplyMessage, handlePin, handleReport, handleDirectMessage, handleBlockUser, handleMessageOptions]
   );
 
-  // Klavye açılınca otomatik en alta kaydır
-  useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const sub = Keyboard.addListener(showEvent, () => {
-      if (messages.length > 0) {
-        setTimeout(() => {
-          flatListRef.current?.scrollToEnd({ animated: true });
-        }, 100);
-      }
-    });
-    return () => sub.remove();
-  }, [messages.length]);
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top", "left", "right"]}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.surface} />
@@ -763,42 +741,49 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
         {/* 3. Mesaj Akışı */}
         {isLoading || (isAuthLoading && !user) ? (
           <LoadingView />
-        ) : isError ? (
+        ) : isError && messages.length === 0 ? (
+          // Arka plan yenilemesi hata verirse eldeki mesajlar gösterilmeye devam eder
           <ErrorView
             title={t.roomDetail.loadFailed}
             subtitle={error ? getErrorText(error, t, t.errors.unknown) : undefined}
             onRetry={() => refetch()}
           />
         ) : (
-          <FlatList
-            ref={flatListRef}
-            data={messages}
-            keyExtractor={keyExtractor}
-            renderItem={renderMessageItem}
-            initialNumToRender={30}
-            windowSize={7}
-            maxToRenderPerBatch={20}
-            removeClippedSubviews={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            onContentSizeChange={() => {
-              if (messages.length > 0 && !isInitialScrollDone.current) {
-                flatListRef.current?.scrollToEnd({ animated: false });
+          <View style={{ flex: 1 }}>
+            <FlatList
+              ref={flatListRef}
+              data={messages}
+              keyExtractor={keyExtractor}
+              renderItem={renderMessageItem}
+              initialNumToRender={30}
+              windowSize={7}
+              maxToRenderPerBatch={20}
+              removeClippedSubviews={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              // Üste eski sayfa eklenince görünen mesaj yerinde kalsın
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              onScroll={handleListScroll}
+              scrollEventThrottle={50}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
+              onContentSizeChange={handleListContentSizeChange}
+              onLayout={handleListLayout}
+              // Sabit yükseklikli başlık: yükleme göstergesi açılıp kapanınca liste kaymaz
+              ListHeaderComponent={
+                <View style={{ height: 28, alignItems: "center", justifyContent: "center" }}>
+                  {isLoadingMore ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+                </View>
               }
-            }}
-            onLayout={() => {
-              if (messages.length > 0 && !isInitialScrollDone.current) {
-                flatListRef.current?.scrollToEnd({ animated: false });
+              contentContainerStyle={{
+                paddingVertical: tokens.verticalScale(tokens.spacing.sm),
+                flexGrow: 1,
+              }}
+              ListEmptyComponent={
+                <EmptyView icon="chatbubbles-outline" title={t.chat.emptyRoomSubtitle} />
               }
-            }}
-            contentContainerStyle={{
-              paddingVertical: tokens.verticalScale(tokens.spacing.sm),
-              flexGrow: 1,
-            }}
-            ListEmptyComponent={
-              <EmptyView icon="chatbubbles-outline" title={t.chat.emptyRoomSubtitle} />
-            }
-          />
+            />
+            <JumpToLatestButton visible={showJumpToLatest} onPress={jumpToLatest} />
+          </View>
         )}
 
         {/* 4. Alt Mesaj Giriş Barı */}
