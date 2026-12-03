@@ -239,7 +239,7 @@ export const moderationApi = {
         ? queryAdminProfiles((table) => supabase.from(table).select('id, first_name, last_name, phone').in('id', userIds))
         : { data: [] },
       msgIds.length > 0
-        ? supabase.from('messages').select('id, body, type, media_key').in('id', msgIds)
+        ? supabase.from('messages').select('id, body, type, media_key, is_deleted').in('id', msgIds)
         : { data: [] },
     ]);
 
@@ -249,8 +249,33 @@ export const moderationApi = {
     const userMap = new Map<string, { first_name?: string | null; last_name?: string | null; phone?: string | null }>();
     (profilesRes.data || []).forEach((u: { id: string; first_name?: string | null; last_name?: string | null; phone?: string | null }) => userMap.set(u.id, u));
 
-    const msgMap = new Map<string, { body?: string | null; type?: string | null; media_key?: string | null }>();
-    (messagesRes.data || []).forEach((m: { id: string; body?: string | null; type?: string | null; media_key?: string | null }) => msgMap.set(m.id, m));
+    const msgMap = new Map<string, { body?: string | null; type?: string | null; media_key?: string | null; is_deleted?: boolean }>();
+    (messagesRes.data || []).forEach((m: { id: string; body?: string | null; type?: string | null; media_key?: string | null; is_deleted?: boolean }) => msgMap.set(m.id, m));
+
+    // Silinen mesajın içeriği satırdan temizleniyor; sabit ilan listesinde boş görünmesin diye
+    // getReports'taki gibi admin'e özel arşivden doldur.
+    const deletedKeys = Array.from(msgMap.entries())
+      .filter(([, m]) => m.is_deleted)
+      .map(([key]) => key);
+    if (deletedKeys.length > 0) {
+      // Tablo yoksa (SQL uygulanmadıysa) hata sessizce yok sayılır; satırdaki içerik gösterilir
+      const { data: arsiv } = await supabase
+        .from('silinen_mesaj_arsivi')
+        .select('mesaj_id, icerik')
+        .eq('kaynak', 'messages')
+        .in('mesaj_id', deletedKeys.map(String));
+      (arsiv || []).forEach((a: { mesaj_id: string; icerik: { body?: string | null; type?: string | null; media_key?: string | null } | null }) => {
+        const key = deletedKeys.find((k) => String(k) === a.mesaj_id);
+        const current = key !== undefined ? msgMap.get(key) : undefined;
+        if (key === undefined || !current || !a.icerik) return;
+        msgMap.set(key, {
+          ...current,
+          body: a.icerik.body ?? current.body,
+          type: a.icerik.type ?? current.type,
+          media_key: a.icerik.media_key ?? current.media_key,
+        });
+      });
+    }
 
     return pins.map((p) => {
       const usr = p.user_id ? userMap.get(p.user_id) : null;
