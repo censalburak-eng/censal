@@ -71,21 +71,15 @@ export function useNotifications(userId?: string | null, canNavigate = false) {
     setPendingTick((t) => t + 1);
   }, []);
 
-  // 2) Uygulama kapalıyken bildirime tıklanarak açıldıysa kontrol et
+  // 2) Uygulama kapalıyken bildirime tıklanarak açıldıysa kontrol et.
+  // getLastNotificationResponseAsync (deprecated) Android soğuk açılışta null dönüyordu (cihazda doğrulandı);
+  // kütüphanenin önerdiği useLastNotificationResponse kancası yanıt gelince güncellenir.
+  const lastResponse = Notifications.useLastNotificationResponse();
   useEffect(() => {
-    let isMounted = true;
-
-    Notifications.getLastNotificationResponseAsync()
-      .then((response) => {
-        if (!isMounted || !response) return;
-        enqueueResponse(response, 'açılış');
-      })
-      .catch((err) => log.error('Son bildirim yanıtı okunamadı:', err));
-
-    return () => {
-      isMounted = false;
-    };
-  }, [enqueueResponse]);
+    if (!lastResponse) return;
+    if (lastResponse.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    enqueueResponse(lastResponse, 'açılış');
+  }, [lastResponse, enqueueResponse]);
 
   // Bekleyen yönlendirmeyi hazır olunca uygula
   useEffect(() => {
@@ -113,7 +107,11 @@ export function useNotifications(userId?: string | null, canNavigate = false) {
         log.error('Bildirim yönlendirmesi başarısız:', err);
       }
       // Bir sonraki açılışta aynı bildirim tekrar yönlendirmesin
-      Notifications.clearLastNotificationResponseAsync().catch(() => {});
+      try {
+        Notifications.clearLastNotificationResponse();
+      } catch {
+        // temizlenemezse de sorun değil: aynı bildirim kimliği zaten işlenmiş sayılıyor
+      }
     };
 
     timer = setTimeout(attempt, 0);
