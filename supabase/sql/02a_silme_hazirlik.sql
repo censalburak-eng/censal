@@ -1,9 +1,27 @@
 -- =====================================================================
--- 02_silme_senkronu.sql
+-- 02a_silme_hazirlik.sql  (silme senkronu, 1. aşama)
 -- Silinen oda (messages) ve DM (direct_messages) mesajlarının diğer
--- kullanıcılara realtime ile ulaşmasını sağlar; silinen içeriği kimseye
--- sızdırmaz. Tek transaction, tekrar çalıştırılabilir. 01'den bağımsızdır.
--- Geri alma: 02_geri_al.sql
+-- kullanıcılara realtime ile ulaşması için hazırlık. Bu dosya politikaya
+-- DOKUNMAZ: silinmiş satırlar hâlâ kimseye görünmez, realtime olaylar düşer.
+-- Politika gevşetme 02b_silme_politika.sql'de, ayrı transaction'da.
+-- Tek transaction, tekrar çalıştırılabilir. 01'den bağımsızdır.
+-- Geri alma: 02_geri_al.sql (02a ve 02b'nin ikisini de geri alır)
+--
+-- Bu aşamada yapılanlar:
+--   1. messages ve direct_messages REPLICA IDENTITY FULL -> DEFAULT.
+--      Neden: Realtime, RLS açık olsa bile UPDATE olayının "old" kaydında
+--      eski satırın seçilebilir sütunlarının tamamını gönderir (sadece DELETE'te
+--      birincil anahtara indirir). FULL'da WAL eski satırı tam taşıdığı için
+--      silme UPDATE'i, silinmeden önceki body/media_key/konumu "old" içinde
+--      yayınlardı. DEFAULT'ta "old" sadece birincil anahtarı taşır.
+--      İstemci (main ve duzeltmeler sürümleri) payload.old'u yalnızca DELETE
+--      olayında id için kullanıyor; UPDATE filtreleri (city_id=eq.X,
+--      conversation_id=eq.X) "new" kaydına göre çalışır, etkilenmez.
+--   2. DM alıcı koruması: alıcı, gönderenin mesajında read_at dışında bir şey
+--      değiştiremez (WITH CHECK'i olmayan "dm okundu guncelle" politikası
+--      yüzünden mesajı değiştirip silebiliyordu).
+--   3. Silinen mesaj arşivi + temizleme tetikleyicileri.
+--   4. Daha önce silinmiş mesajların arşivlenip temizlenmesi.
 -- =====================================================================
 --
 -- SORUN: Silme "is_deleted = true" UPDATE'i ile yapılıyor. SELECT politikaları
@@ -21,8 +39,9 @@
 --     sadece "NOT is_deleted" şartı kaldırılır. Böylece:
 --       * Realtime "is_deleted = true" içeren UPDATE'i karşı tarafa iletir
 --         (mevcut ve eski uygulama sürümleri bu olayda mesajı listeden siliyor).
---       * Görünür hale gelen silinmiş satırlarda içerik yoktur; RLS açık ve
---         REPLICA IDENTITY FULL iken realtime'ın "old" kaydı da sadece id taşır.
+--       * Görünür hale gelen silinmiş satırlarda içerik yoktur. REPLICA IDENTITY
+--         DEFAULT'a alındığı için realtime UPDATE olayının "old" kaydı da sadece
+--         birincil anahtarı taşır (FULL'da eski içeriği taşırdı, bkz. yukarıda 1).
 --       * Oda politikasındaki engelleme/abonelik şartları aynen kalır.
 --       * Admin, şikayet edilen silinmiş mesajın içeriğini arşivden görür.
 --       * İstemci listeleri zaten ".eq('is_deleted', false)" ile çekiliyor.
@@ -49,7 +68,7 @@ CREATE TABLE IF NOT EXISTS censal_yedek.kayit (
 REVOKE ALL ON censal_yedek.kayit FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 1. Ön koşul: SELECT politikaları beklenen biçimde mi?
+-- 1. Ön koşullar
 -- ---------------------------------------------------------------------
 DO $$
 DECLARE
@@ -63,12 +82,72 @@ BEGIN
     AND left(qual, length('((NOT is_deleted) AND ')) = '((NOT is_deleted) AND ';
 
   -- İlk çalıştırmada 2 politika (mesaj okuma, dm oku) bulunmalı.
-  -- Tekrar çalıştırmada 0 bulunur ama yedek kaydı vardır.
+  -- 02b uygulandıktan sonra tekrar çalıştırılırsa 0 bulunur ama yedek kaydı vardır.
   IF v_sayi <> 2 AND NOT EXISTS (SELECT 1 FROM censal_yedek.kayit WHERE adim = '02' AND tur = 'politika') THEN
-    RAISE EXCEPTION '02: "((NOT is_deleted) AND ..." ile başlayan 2 SELECT politikası bekleniyordu, bulunan: %. 00_on_kontrol J bölümüne bakın.', v_sayi;
+    RAISE EXCEPTION '02a: "((NOT is_deleted) AND ..." ile başlayan 2 SELECT politikası bekleniyordu, bulunan: %. 00_on_kontrol J bölümüne bakın.', v_sayi;
+  END IF;
+
+  -- REPLICA IDENTITY DEFAULT birincil anahtar ister; yoksa yayındaki tabloda
+  -- UPDATE/DELETE hata verir.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.messages'::regclass AND contype = 'p')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.direct_messages'::regclass AND contype = 'p') THEN
+    RAISE EXCEPTION '02a: messages ya da direct_messages tablosunda birincil anahtar yok; REPLICA IDENTITY DEFAULT kullanılamaz';
   END IF;
 END
 $$;
+
+-- ---------------------------------------------------------------------
+-- 1b. REPLICA IDENTITY: FULL -> DEFAULT (önceki değer yedeklenir)
+--     Temizlikten (4. adım) ÖNCE yapılmalı: temizliğin ürettiği UPDATE olayları
+--     "old" içinde eski içeriği taşımasın.
+-- ---------------------------------------------------------------------
+INSERT INTO censal_yedek.kayit (adim, tur, nesne, veri)
+SELECT '02', 'replica_identity', format('%I.%I', n.nspname, c.relname), jsonb_build_object('deger', c.relreplident::text)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.oid IN ('public.messages'::regclass, 'public.direct_messages'::regclass)
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE public.messages REPLICA IDENTITY DEFAULT;
+ALTER TABLE public.direct_messages REPLICA IDENTITY DEFAULT;
+
+-- ---------------------------------------------------------------------
+-- 1c. DM alıcı koruması
+--     "dm okundu guncelle" politikası alıcıya UPDATE izni veriyor ama WITH CHECK
+--     yok; alıcı gönderenin mesajını değiştirip silebiliyordu (02 sonrası bu sahte
+--     içerik arşive "orijinal" diye geçerdi).
+--     Kural: istemci doğrudan tabloya yazıyorsa (rol authenticated/anon) ve
+--     mesajın göndereni değilse ve admin değilse, read_at dışında hiçbir sütun
+--     değişemez.
+--     SECURITY DEFINER RPC'ler (mark_conversation_as_read, delete_direct_message,
+--     clear_conversation, delete_conversation) sahibinin rolüyle çalıştığı için
+--     current_user authenticated olmaz; bunlar etkilenmez. Bu yüzden fonksiyon
+--     bilerek SECURITY INVOKER.
+--     "a_" öneki: diğer BEFORE tetikleyicilerinden (dm_guard vb.) önce çalışsın,
+--     onların yaptığı değişiklikler karşılaştırmayı bozmasın.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.direct_messages_alici_korumasi()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF current_user IN ('authenticated', 'anon')
+     AND auth.uid() IS DISTINCT FROM OLD.sender_id
+     AND NOT coalesce(public.is_admin(), false)
+     AND (to_jsonb(NEW) - 'read_at') IS DISTINCT FROM (to_jsonb(OLD) - 'read_at') THEN
+    RAISE EXCEPTION 'DM_SADECE_OKUNDU: Karşı tarafın mesajında sadece okundu bilgisi değiştirilebilir.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.direct_messages_alici_korumasi() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS a_direct_messages_alici_korumasi ON public.direct_messages;
+CREATE TRIGGER a_direct_messages_alici_korumasi
+  BEFORE UPDATE ON public.direct_messages
+  FOR EACH ROW EXECUTE FUNCTION public.direct_messages_alici_korumasi();
 
 -- ---------------------------------------------------------------------
 -- 2. Silinen mesaj arşivi (sadece admin okur; istemci yazamaz)
@@ -224,55 +303,29 @@ UPDATE public.direct_messages
         OR lat IS NOT NULL OR lng IS NOT NULL OR duration_sec IS NOT NULL);
 
 -- ---------------------------------------------------------------------
--- 5. SELECT politikalarından sadece "NOT is_deleted" şartını kaldır
---    Diğer şartlar (katılımcı olma, engelleme, abonelik) aynen kalır;
---    ALTER POLICY rolleri ve komutu değiştirmez.
--- ---------------------------------------------------------------------
-DO $$
-DECLARE
-  r        record;
-  v_onek   constant text := '((NOT is_deleted) AND ';
-  v_yeni   text;
-BEGIN
-  FOR r IN
-    SELECT tablename, policyname, qual
-    FROM pg_policies
-    WHERE schemaname = 'public'
-      AND tablename IN ('messages', 'direct_messages')
-      AND cmd = 'SELECT'
-      AND left(qual, length(v_onek)) = v_onek
-  LOOP
-    INSERT INTO censal_yedek.kayit (adim, tur, nesne, veri)
-    VALUES ('02', 'politika', r.tablename || '.' || r.policyname,
-            jsonb_build_object('tablo', r.tablename, 'politika', r.policyname, 'qual', r.qual))
-    ON CONFLICT DO NOTHING;
-
-    -- "((NOT is_deleted) AND X AND Y)"  ->  "(X AND Y)"
-    v_yeni := '(' || substr(r.qual, length(v_onek) + 1);
-    EXECUTE format('ALTER POLICY %I ON public.%I USING (%s)', r.policyname, r.tablename, v_yeni);
-  END LOOP;
-END
-$$;
-
--- ---------------------------------------------------------------------
--- 6. Son doğrulama
+-- 5. Son doğrulama (politika bu dosyada DEĞİŞMEZ; 02b'de değişir)
 -- ---------------------------------------------------------------------
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_policies
-             WHERE schemaname = 'public' AND tablename IN ('messages', 'direct_messages')
-               AND cmd = 'SELECT' AND qual LIKE '%NOT is_deleted%') THEN
-    RAISE EXCEPTION '02 doğrulama: SELECT politikasında hâlâ "NOT is_deleted" var';
+  IF EXISTS (SELECT 1 FROM pg_class
+             WHERE oid IN ('public.messages'::regclass, 'public.direct_messages'::regclass)
+               AND relreplident = 'f') THEN
+    RAISE EXCEPTION '02a doğrulama: REPLICA IDENTITY hâlâ FULL';
   END IF;
   IF EXISTS (SELECT 1 FROM public.messages
-             WHERE is_deleted AND (coalesce(body, '') <> '' OR media_key IS NOT NULL OR caption IS NOT NULL)) THEN
-    RAISE EXCEPTION '02 doğrulama: içeriği temizlenmemiş silinmiş oda mesajı var';
+             WHERE is_deleted AND (coalesce(body, '') <> '' OR media_key IS NOT NULL OR caption IS NOT NULL
+                                   OR lat IS NOT NULL OR lng IS NOT NULL OR duration_sec IS NOT NULL)) THEN
+    RAISE EXCEPTION '02a doğrulama: içeriği temizlenmemiş silinmiş oda mesajı var';
   END IF;
   IF EXISTS (SELECT 1 FROM public.direct_messages
-             WHERE is_deleted AND (coalesce(body, '') <> '' OR media_key IS NOT NULL)) THEN
-    RAISE EXCEPTION '02 doğrulama: içeriği temizlenmemiş silinmiş DM var';
+             WHERE is_deleted AND (coalesce(body, '') <> '' OR media_key IS NOT NULL
+                                   OR lat IS NOT NULL OR lng IS NOT NULL OR duration_sec IS NOT NULL)) THEN
+    RAISE EXCEPTION '02a doğrulama: içeriği temizlenmemiş silinmiş DM var';
   END IF;
 END
 $$;
 
 COMMIT;
+
+-- Sonraki adım: 1-2 dakika bekleyin (Realtime bu transaction'ın WAL'ını işlesin),
+-- uygulamada silme ve DM okundu bilgisini deneyin, sonra 02b_silme_politika.sql.
