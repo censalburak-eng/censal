@@ -179,6 +179,9 @@ const DirectMessageItemComponent: React.FC<DirectMessageItemProps> = ({
         <Pressable
           onLongPress={() => onOptionsPress?.(item)}
           delayLongPress={300}
+          // Kaydırmaya başlarken parmağın altındaki balon anlık soluklaşmasın:
+          // basılı durumu ancak parmak bir süre sabit kalırsa devreye girer.
+          unstable_pressDelay={130}
           style={({ pressed }) => [
             {
               maxWidth: '84%',
@@ -191,11 +194,13 @@ const DirectMessageItemComponent: React.FC<DirectMessageItemProps> = ({
               paddingBottom: tokens.verticalScale(5),
               borderWidth: isMe ? 0 : 1,
               borderColor: bubbleBorder,
+              // Gölge yalnızca iOS'ta. Android'de elevation, asimetrik köşeli
+              // balonlar kayarken titreyen ince çizgiler bırakıyordu; balonlar
+              // zaten arka plan rengi ve kenarlıkla ayrışıyor.
               shadowColor: '#000',
               shadowOffset: { width: 0, height: 1 },
               shadowOpacity: 0.12,
               shadowRadius: 1.5,
-              elevation: 1,
             },
             pressed && { opacity: 0.94 },
           ]}
@@ -252,6 +257,7 @@ const DirectMessageItemComponent: React.FC<DirectMessageItemProps> = ({
                   onPress={() => setIsImageModalVisible(true)}
                   onLongPress={() => onOptionsPress?.(item)}
                   delayLongPress={300}
+                  unstable_pressDelay={130}
                   style={({ pressed }) => [
                     {
                       width: 220,
