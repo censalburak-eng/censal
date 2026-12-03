@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useModeration } from "@/hooks/useModeration";
 import { useUsers } from "@/hooks/useUsers";
+import { LoadMoreButton } from "./LoadMoreButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,10 +30,16 @@ export function ModerationTab() {
   const {
     reports,
     isLoadingReports,
+    hasMoreReports,
+    loadMoreReports,
+    isLoadingMoreReports,
     bannedWords,
     isLoadingWords,
     pinnedListings,
     isLoadingPins,
+    hasMorePins,
+    loadMorePins,
+    isLoadingMorePins,
     resolveReport,
     isResolvingReport,
     deleteMessage,
@@ -45,6 +52,9 @@ export function ModerationTab() {
     isCancelingPin,
     appeals,
     isLoadingAppeals,
+    hasMoreAppeals,
+    loadMoreAppeals,
+    isLoadingMoreAppeals,
     reviewAppeal,
     isReviewingAppeal,
   } = useModeration();
@@ -81,7 +91,7 @@ export function ModerationTab() {
           className="gap-2"
         >
           <ShieldAlertIcon className="size-4" />
-          Şikayetler & İhbarlar ({reports.length})
+          Şikayetler & İhbarlar ({reports.length}{hasMoreReports ? "+" : ""})
         </Button>
         <Button
           variant={activeSection === "appeals" ? "default" : "ghost"}
@@ -90,7 +100,7 @@ export function ModerationTab() {
           className="gap-2"
         >
           <UserCheckIcon className="size-4" />
-          Ban Açtırma Talepleri ({pendingAppealsCount > 0 ? `${pendingAppealsCount} Bekleyen` : appeals.length})
+          Ban Açtırma Talepleri ({pendingAppealsCount > 0 ? `${pendingAppealsCount} Bekleyen` : `${appeals.length}${hasMoreAppeals ? "+" : ""}`})
         </Button>
         <Button
           variant={activeSection === "bannedWords" ? "default" : "ghost"}
@@ -108,7 +118,7 @@ export function ModerationTab() {
           className="gap-2"
         >
           <PinIcon className="size-4" />
-          Aktif Sabit İlanlar ({pinnedListings.length})
+          Aktif Sabit İlanlar ({pinnedListings.length}{hasMorePins ? "+" : ""})
         </Button>
       </div>
 
@@ -301,6 +311,7 @@ export function ModerationTab() {
                 })}
               </div>
             )}
+            <LoadMoreButton hasMore={hasMoreReports} isLoading={isLoadingMoreReports} onClick={loadMoreReports} label="Daha eski şikayetleri yükle" />
           </CardContent>
         </Card>
       )}
@@ -448,6 +459,7 @@ export function ModerationTab() {
                 })}
               </div>
             )}
+            <LoadMoreButton hasMore={hasMorePins} isLoading={isLoadingMorePins} onClick={loadMorePins} />
           </CardContent>
         </Card>
       )}
@@ -640,6 +652,7 @@ export function ModerationTab() {
                 })}
               </div>
             )}
+            <LoadMoreButton hasMore={hasMoreAppeals} isLoading={isLoadingMoreAppeals} onClick={loadMoreAppeals} label="Daha eski talepleri yükle" />
           </CardContent>
         </Card>
       )}

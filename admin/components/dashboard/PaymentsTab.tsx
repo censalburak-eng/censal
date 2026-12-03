@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { usePayments } from "@/hooks/usePayments";
+import { LoadMoreButton } from "./LoadMoreButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,9 @@ import {
 export function PaymentsTab() {
   const {
     payments,
+    hasMorePayments,
+    loadMorePayments,
+    isLoadingMorePayments,
     requests,
     pendingRequests,
     failedPayments,
@@ -380,7 +384,7 @@ export function PaymentsTab() {
             <div className="flex items-center gap-2">
               <CardTitle className="text-xl">Canlı İşlem Geçmişi & Denetim</CardTitle>
               <Badge variant="outline" className="text-xs">
-                {payments.length} Toplam İşlem
+                {stats ? stats.success_count + stats.failed_count : payments.length} Toplam İşlem
               </Badge>
             </div>
             <CardDescription>
@@ -396,7 +400,7 @@ export function PaymentsTab() {
                 className="text-xs h-8 px-2.5 shrink-0"
                 onClick={() => setFilterMode("all")}
               >
-                Tümü ({payments.length})
+                Tümü ({payments.length}{hasMorePayments ? "+" : ""})
               </Button>
               <Button
                 size="sm"
@@ -576,6 +580,13 @@ export function PaymentsTab() {
               Kayıt bulunamadı.
             </div>
           )}
+
+          <LoadMoreButton
+            hasMore={hasMorePayments}
+            isLoading={isLoadingMorePayments}
+            onClick={loadMorePayments}
+            label="Daha eski işlemleri yükle"
+          />
         </CardContent>
       </Card>
     </div>

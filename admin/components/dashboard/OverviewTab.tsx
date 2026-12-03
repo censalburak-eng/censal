@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { useAppSettings } from "@/hooks/useSettings";
 import { usePayments } from "@/hooks/usePayments";
-import { useModeration } from "@/hooks/useModeration";
-import { useUsers } from "@/hooks/useUsers";
+import { usePendingReportCount } from "@/hooks/useModeration";
+import { useUserCount } from "@/hooks/useUsers";
 import { useAdminTab } from "@/context/AdminTabContext";
 import type { AdminTab } from "@/components/app-sidebar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,12 +26,12 @@ import {
 export function OverviewTab() {
   const { settings } = useAppSettings();
   const { stats, payments } = usePayments();
-  const { reports } = useModeration();
-  const { users } = useUsers();
+  // Kartlar gerçek toplamları gösterir (listelerdeki ilk 100 kayıttan bağımsız)
+  const { count: pendingReportCount } = usePendingReportCount();
+  const { count: userCount } = useUserCount();
   const { setActiveTab, preloadTab } = useAdminTab();
 
   const isFreeMode = Boolean(settings?.free_mode);
-  const pendingReports = reports.filter((r) => r.status === "pending");
 
   const handleNavigate = (tab: AdminTab) => (e: React.MouseEvent) => {
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
@@ -109,7 +109,7 @@ export function OverviewTab() {
             <CardHeader className="pb-2">
               <CardDescription className="text-xs font-semibold uppercase">Bekleyen Şikayetler</CardDescription>
               <CardTitle className="text-2xl font-bold font-mono text-destructive">
-                {pendingReports.length} <span className="text-xs font-normal text-muted-foreground">ihbar</span>
+                {pendingReportCount ?? "…"} <span className="text-xs font-normal text-muted-foreground">ihbar</span>
               </CardTitle>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground flex items-center justify-between">
@@ -133,7 +133,7 @@ export function OverviewTab() {
             <CardHeader className="pb-2">
               <CardDescription className="text-xs font-semibold uppercase">Kayıtlı Kullanıcılar</CardDescription>
               <CardTitle className="text-2xl font-bold font-mono">
-                {users.length} <span className="text-xs font-normal text-muted-foreground">üye</span>
+                {userCount ?? "…"} <span className="text-xs font-normal text-muted-foreground">üye</span>
               </CardTitle>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground flex items-center justify-between">

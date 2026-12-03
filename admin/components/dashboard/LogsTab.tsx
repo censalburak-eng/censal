@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { CITY_MAP } from "@/lib/cities";
 import type { AdminLog } from "@/api/logsApi";
+import { LoadMoreButton } from "./LoadMoreButton";
 
 function formatPhone(phone: string | null | undefined): string {
   if (!phone) return "";
@@ -516,7 +517,7 @@ function renderHumanDetails(log: AdminLog) {
 }
 
 export function LogsTab() {
-  const { logs, isLoading, isRefetching, isError, refetch } = useAdminLogs(150);
+  const { logs, isLoading, isRefetching, isError, refetch, hasMore, loadMore, isLoadingMore } = useAdminLogs(150);
   const [search, setSearch] = React.useState("");
   const [filterType, setFilterType] = React.useState<string>("all");
   const [expandedLogId, setExpandedLogId] = React.useState<string | null>(null);
@@ -588,7 +589,7 @@ export function LogsTab() {
                 Yönetici İşlem Geçmişi (Denetim Logları)
               </CardTitle>
               <Badge variant="outline" className="font-medium text-xs">
-                {logs.length} İşlem Kaydı
+                {logs.length}{hasMore ? "+" : ""} İşlem Kaydı
               </Badge>
             </div>
             <CardDescription className="text-sm">
@@ -851,6 +852,7 @@ export function LogsTab() {
               </div>
             </div>
           )}
+          <LoadMoreButton hasMore={hasMore} isLoading={isLoadingMore} onClick={loadMore} label="Daha eski kayıtları yükle" />
         </CardContent>
       </Card>
     </div>

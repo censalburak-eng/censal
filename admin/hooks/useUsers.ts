@@ -1,21 +1,42 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { usersApi } from '@/api/usersApi';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { usersApi, USERS_PAGE_SIZE } from '@/api/usersApi';
 import { toast } from 'sonner';
 
 export const userKeys = {
   all: ['users'] as const,
   list: (search?: string) => [...userKeys.all, 'list', search ?? ''] as const,
+  count: (search?: string) => [...userKeys.all, 'count', search ?? ''] as const,
 };
+
+// Gerçek toplam kullanıcı sayısı (listedeki satır sayısından bağımsız)
+export function useUserCount(search?: string) {
+  const query = useQuery({
+    queryKey: userKeys.count(search),
+    queryFn: () => usersApi.getUserCount(search),
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+  });
+  return { count: query.data, isLoading: query.isLoading };
+}
 
 export function useUsers(search?: string) {
   const queryClient = useQueryClient();
 
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: userKeys.list(search),
-    queryFn: () => usersApi.getUsers(search),
+    queryFn: ({ pageParam }) => usersApi.getUsers(search, pageParam, USERS_PAGE_SIZE),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.length < USERS_PAGE_SIZE ? undefined : allPages.length * USERS_PAGE_SIZE,
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
+
+  // Sayfalar arası kayma (bu arada yeni kayıt gelirse) aynı kişiyi iki kez göstermesin
+  const users = (() => {
+    const seen = new Set<string>();
+    return (query.data?.pages ?? []).flat().filter((u) => (seen.has(u.id) ? false : (seen.add(u.id), true)));
+  })();
 
   const toggleBanMutation = useMutation({
     mutationFn: ({ userId, isBanned, reason }: { userId: string; isBanned: boolean; reason?: string }) =>
@@ -91,8 +112,11 @@ export function useUsers(search?: string) {
   });
 
   return {
-    users: query.data ?? [],
+    users,
     isLoading: query.isLoading,
+    hasMore: Boolean(query.hasNextPage),
+    loadMore: () => query.fetchNextPage(),
+    isLoadingMore: query.isFetchingNextPage,
     isError: query.isError,
     error: query.error,
     toggleBan: toggleBanMutation.mutate,

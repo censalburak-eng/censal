@@ -3,7 +3,7 @@
 // is_admin() filtreli admin_profiles view'ından okuyabilir.
 // SQL henüz uygulanmadıysa admin_profiles yoktur; o durumda eski profiles tablosuna düşülür.
 
-type QueryResult<T> = { data: T[] | null; error: { code?: string; message?: string } | null };
+type QueryResult<T> = { data: T[] | null; error: { code?: string; message?: string } | null; count?: number | null };
 
 const MISSING_RELATION_CODES = new Set(['PGRST205', '42P01']);
 

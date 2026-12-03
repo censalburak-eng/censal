@@ -1,3 +1,4 @@
+import * as React from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { logsApi, type AdminLog } from "@/api/logsApi";
 
@@ -6,8 +7,10 @@ export const logKeys = {
   list: (limit: number) => [...logKeys.all, "list", limit] as const,
 };
 
-export function useAdminLogs(limit = 100) {
+export function useAdminLogs(pageSize = 100) {
   const queryClient = useQueryClient();
+  // Liste pageSize'lık adımlarla büyür ("Daha fazla yükle")
+  const [limit, setLimit] = React.useState(pageSize);
 
   const query = useQuery({
     queryKey: logKeys.list(limit),
@@ -23,8 +26,13 @@ export function useAdminLogs(limit = 100) {
     },
   });
 
+  const logs: AdminLog[] = query.data ?? [];
+
   return {
-    logs: query.data ?? [],
+    logs,
+    hasMore: logs.length >= limit,
+    loadMore: () => setLimit((l) => l + pageSize),
+    isLoadingMore: query.isFetching && logs.length < limit,
     isLoading: query.isLoading,
     isRefetching: query.isRefetching,
     isError: query.isError,

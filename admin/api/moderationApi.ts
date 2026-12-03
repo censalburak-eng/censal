@@ -54,6 +54,17 @@ export type BanAppealItem = {
 };
 
 export const moderationApi = {
+  // Bekleyen şikayetlerin gerçek sayısı (listedeki son 100 kayıttan bağımsız)
+  async getPendingReportCount(): Promise<number> {
+    const supabase = createClient();
+    const { count, error } = await supabase
+      .from('reports')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'pending');
+    if (error) throw error;
+    return count ?? 0;
+  },
+
   async getReports(limit = 100): Promise<ReportItem[]> {
     const supabase = createClient();
     

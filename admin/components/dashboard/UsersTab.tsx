@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useUsers } from "@/hooks/useUsers";
+import { useUsers, useUserCount } from "@/hooks/useUsers";
 import type { AdminUser } from "@/api/usersApi";
+import { LoadMoreButton } from "./LoadMoreButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,9 @@ export function UsersTab() {
   const {
     users,
     isLoading,
+    hasMore,
+    loadMore,
+    isLoadingMore,
     toggleBan,
     isTogglingBan,
     grantSubscription,
@@ -40,6 +44,7 @@ export function UsersTab() {
     extendSubscription,
     isExtending,
   } = useUsers(searchTerm);
+  const { count: totalCount } = useUserCount(searchTerm);
 
   // Dialog State for Granting Subscription
   const [grantDialogUser, setGrantDialogUser] = React.useState<AdminUser | null>(null);
@@ -112,6 +117,11 @@ export function UsersTab() {
             <CardTitle className="text-xl">4. Kullanıcı Yönetimi</CardTitle>
             <CardDescription>
               Üye arama ve hesap banlama / kaldırma işlemleri.
+              {typeof totalCount === "number" && (
+                <span className="block pt-1 text-xs">
+                  {searchTerm.trim() ? "Eşleşen" : "Toplam"} {totalCount} kullanıcı · {users.length} gösteriliyor
+                </span>
+              )}
             </CardDescription>
           </div>
           <div className="relative w-full md:w-80">
@@ -421,6 +431,8 @@ export function UsersTab() {
                   Aramanızla eşleşen kullanıcı bulunamadı.
                 </div>
               )}
+
+              <LoadMoreButton hasMore={hasMore} isLoading={isLoadingMore} onClick={loadMore} label="Daha fazla kullanıcı yükle" />
             </div>
           )}
         </CardContent>

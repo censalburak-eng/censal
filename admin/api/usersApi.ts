@@ -20,21 +20,30 @@ export type AdminUser = {
   subscription_source: string | null;
 };
 
+export const USERS_PAGE_SIZE = 100;
+
+// PostgREST .or() filtresini bozan karakterleri (virgül, parantez) aramadan çıkarır
+function searchFilter(search?: string): string | null {
+  const term = (search ?? '').replace(/[,()]/g, ' ').trim();
+  if (!term) return null;
+  return `first_name.ilike.%${term}%,last_name.ilike.%${term}%,phone.ilike.%${term}%`;
+}
+
 export const usersApi = {
-  async getUsers(search?: string, limit = 100): Promise<AdminUser[]> {
+  // offset'ten başlayarak en fazla pageSize kullanıcı (en yeni kayıt önce)
+  async getUsers(search?: string, offset = 0, pageSize = USERS_PAGE_SIZE): Promise<AdminUser[]> {
     const supabase = createClient();
+    const filter = searchFilter(search);
 
     const { data: profiles, error: profilesErr } = await queryAdminProfiles((table) => {
       let query = supabase
         .from(table)
         .select('id, first_name, last_name, phone, is_banned, banned_at, banned_reason, role, city_id, avatar_url, created_at')
         .order('created_at', { ascending: false })
-        .limit(limit);
+        .order('id', { ascending: true })
+        .range(offset, offset + pageSize - 1);
 
-      if (search && search.trim().length > 0) {
-        const term = search.trim();
-        query = query.or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%,phone.ilike.%${term}%`);
-      }
+      if (filter) query = query.or(filter);
       return query;
     });
     if (profilesErr) throw profilesErr;
@@ -76,6 +85,19 @@ export const usersApi = {
         subscription_source: sub ? sub.source : null,
       };
     });
+  },
+
+  // Toplam kullanıcı sayısı: satır indirmeden sadece sayım (head: true)
+  async getUserCount(search?: string): Promise<number> {
+    const supabase = createClient();
+    const filter = searchFilter(search);
+    const { count, error } = await queryAdminProfiles((table) => {
+      let query = supabase.from(table).select('id', { count: 'exact', head: true });
+      if (filter) query = query.or(filter);
+      return query;
+    });
+    if (error) throw error;
+    return count ?? 0;
   },
 
   async toggleBan(userId: string, isBanned: boolean, reason?: string): Promise<void> {

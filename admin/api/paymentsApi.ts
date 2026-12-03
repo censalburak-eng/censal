@@ -1,6 +1,22 @@
 import { createClient } from '@/lib/client';
 import { queryAdminProfiles } from './adminProfiles';
 
+type RowsResult<T> = { data: T[] | null; error: { message: string } | null };
+
+// Bütün satırları 1000'lik parçalarla çeker (Supabase tek istekte en fazla ~1000 satır döndürür).
+// Sunucu daha küçük bir üst sınır uygulasa da eksik kalmasın diye boş parça gelene kadar devam eder.
+async function fetchAllRows<T>(build: (from: number, to: number) => PromiseLike<RowsResult<T>>): Promise<RowsResult<T>> {
+  const CHUNK = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; ) {
+    const { data, error } = await build(from, from + CHUNK - 1);
+    if (error) return { data: null, error };
+    if (!data || data.length === 0) return { data: rows, error: null };
+    rows.push(...data);
+    from += data.length;
+  }
+}
+
 export type PaymentRecord = {
   id: string;
   user_id: string | null;
@@ -126,28 +142,38 @@ export const paymentsApi = {
     return data;
   },
 
-  async getPayments(limit = 100): Promise<PaymentRecord[]> {
+  // limit verilirse en yeni `limit` kayıt (liste ekranı, isimlerle);
+  // verilmezse bütün kayıtlar, isimsiz (ciro hesabı için)
+  async getPayments(limit?: number): Promise<PaymentRecord[]> {
     const supabase = createClient();
+    const all = limit === undefined;
 
-    const [subsRes, pinsRes, settingsRes, reqsRes, priceLogsRes] = await Promise.all([
-      supabase.from('subscriptions').select('id, user_id, plan, source, status, expires_at, created_at').order('created_at', { ascending: false }).limit(limit),
-      supabase.from('pinned_listings').select('id, user_id, city_id, status, created_at').order('created_at', { ascending: false }).limit(limit),
+    const subsQuery = (from: number, to: number) =>
+      supabase.from('subscriptions').select('id, user_id, plan, source, status, expires_at, created_at')
+        .order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+    const pinsQuery = (from: number, to: number) =>
+      supabase.from('pinned_listings').select('id, user_id, city_id, status, created_at')
+        .order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+
+    const [subsRes, pinsRes, settingsRes, priceLogsRes] = await Promise.all([
+      all ? fetchAllRows(subsQuery) : subsQuery(0, limit - 1),
+      all ? fetchAllRows(pinsQuery) : pinsQuery(0, limit - 1),
       supabase.from('app_settings').select('price_monthly, price_yearly, price_pin_24h').eq('id', 1).maybeSingle(),
-      supabase.from('payment_requests').select('*').order('created_at', { ascending: false }).limit(limit),
       supabase.from('price_change_logs').select('product_id, old_price, new_price, status, created_at').eq('status', 'success').order('created_at', { ascending: true }),
     ]);
 
     // Sorgulardan biri başarısızsa eksik/yanlış liste ve sabit fiyatlarla sessizce devam etme
-    const queryError = subsRes.error || pinsRes.error || settingsRes.error || reqsRes.error || priceLogsRes.error;
+    const queryError = subsRes.error || pinsRes.error || settingsRes.error || priceLogsRes.error;
     if (queryError) {
       console.error('getPayments error:', queryError);
       throw new Error(queryError.message);
     }
 
     const userIds = new Set<string>();
-    (subsRes.data || []).forEach((s) => { if (s.user_id) userIds.add(s.user_id); });
-    (pinsRes.data || []).forEach((p) => { if (p.user_id) userIds.add(p.user_id); });
-    (reqsRes.data || []).forEach((r) => { if (r.user_id) userIds.add(r.user_id); });
+    if (!all) {
+      (subsRes.data || []).forEach((s) => { if (s.user_id) userIds.add(s.user_id); });
+      (pinsRes.data || []).forEach((p) => { if (p.user_id) userIds.add(p.user_id); });
+    }
 
     const profilesRes = userIds.size > 0
       ? await queryAdminProfiles((table) => supabase.from(table).select('id, first_name, last_name, phone').in('id', Array.from(userIds)))
@@ -261,12 +287,13 @@ export const paymentsApi = {
     // Tarihe göre sırala
     list.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-    return list.slice(0, limit);
+    return all ? list : list.slice(0, limit);
   },
 
   async getRevenueStats(): Promise<RevenueStats> {
     const [list, reqs] = await Promise.all([
-      paymentsApi.getPayments(200),
+      // Ciro bütün kayıtlardan hesaplanır (eskiden son 200 kayıttı)
+      paymentsApi.getPayments(),
       paymentsApi.getPaymentRequests(),
     ]);
 

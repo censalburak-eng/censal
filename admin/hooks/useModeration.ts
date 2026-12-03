@@ -1,21 +1,41 @@
+import * as React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { moderationApi, type ReportItem, type ActivePinItem, type BanAppealItem } from '@/api/moderationApi';
 import { toast } from 'sonner';
 
+const PAGE_SIZE = 100;
+
 export const moderationKeys = {
   all: ['moderation'] as const,
   reports: () => [...moderationKeys.all, 'reports'] as const,
+  pendingReportCount: () => [...moderationKeys.reports(), 'pendingCount'] as const,
   bannedWords: () => [...moderationKeys.all, 'bannedWords'] as const,
   pinnedListings: () => [...moderationKeys.all, 'pinnedListings'] as const,
   appeals: () => [...moderationKeys.all, 'appeals'] as const,
 };
 
+// Bekleyen şikayetlerin gerçek sayısı (genel bakış kartı için)
+export function usePendingReportCount() {
+  const query = useQuery({
+    queryKey: moderationKeys.pendingReportCount(),
+    queryFn: () => moderationApi.getPendingReportCount(),
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+  });
+  return { count: query.data, isLoading: query.isLoading };
+}
+
 export function useModeration() {
   const queryClient = useQueryClient();
 
+  // Her liste 100'er kayıt büyür ("Daha fazla yükle")
+  const [reportsLimit, setReportsLimit] = React.useState(PAGE_SIZE);
+  const [pinsLimit, setPinsLimit] = React.useState(PAGE_SIZE);
+  const [appealsLimit, setAppealsLimit] = React.useState(PAGE_SIZE);
+
   const reportsQuery = useQuery({
-    queryKey: moderationKeys.reports(),
-    queryFn: () => moderationApi.getReports(),
+    queryKey: [...moderationKeys.reports(), reportsLimit],
+    queryFn: () => moderationApi.getReports(reportsLimit),
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
@@ -28,15 +48,15 @@ export function useModeration() {
   });
 
   const pinnedQuery = useQuery({
-    queryKey: moderationKeys.pinnedListings(),
-    queryFn: () => moderationApi.getActivePinnedListings(),
+    queryKey: [...moderationKeys.pinnedListings(), pinsLimit],
+    queryFn: () => moderationApi.getActivePinnedListings(pinsLimit),
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
 
   const appealsQuery = useQuery({
-    queryKey: moderationKeys.appeals(),
-    queryFn: () => moderationApi.getBanAppeals(),
+    queryKey: [...moderationKeys.appeals(), appealsLimit],
+    queryFn: () => moderationApi.getBanAppeals(appealsLimit),
     placeholderData: (prev) => prev,
     refetchInterval: 15_000,
     staleTime: 10_000,
@@ -128,16 +148,30 @@ export function useModeration() {
     },
   });
 
+  const reports = (reportsQuery.data ?? []) as ReportItem[];
+  const pinnedListings = (pinnedQuery.data ?? []) as ActivePinItem[];
+  const appeals = (appealsQuery.data ?? []) as BanAppealItem[];
+
   return {
-    reports: (reportsQuery.data ?? []) as ReportItem[],
+    reports,
     isLoadingReports: reportsQuery.isLoading,
+    // Limit kadar kayıt geldiyse daha eskileri olabilir
+    hasMoreReports: reports.length >= reportsLimit,
+    loadMoreReports: () => setReportsLimit((l) => l + PAGE_SIZE),
+    isLoadingMoreReports: reportsQuery.isFetching && reports.length < reportsLimit,
     bannedWords: (bannedWordsQuery.data ?? []) as string[],
     isLoadingWords: bannedWordsQuery.isLoading,
-    pinnedListings: (pinnedQuery.data ?? []) as ActivePinItem[],
+    pinnedListings,
     isLoadingPins: pinnedQuery.isLoading,
+    hasMorePins: pinnedListings.length >= pinsLimit,
+    loadMorePins: () => setPinsLimit((l) => l + PAGE_SIZE),
+    isLoadingMorePins: pinnedQuery.isFetching && pinnedListings.length < pinsLimit,
 
-    appeals: (appealsQuery.data ?? []) as BanAppealItem[],
+    appeals,
     isLoadingAppeals: appealsQuery.isLoading,
+    hasMoreAppeals: appeals.length >= appealsLimit,
+    loadMoreAppeals: () => setAppealsLimit((l) => l + PAGE_SIZE),
+    isLoadingMoreAppeals: appealsQuery.isFetching && appeals.length < appealsLimit,
     reviewAppeal: reviewAppealMutation.mutate,
     isReviewingAppeal: reviewAppealMutation.isPending,
 

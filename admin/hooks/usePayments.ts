@@ -1,20 +1,26 @@
+import * as React from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { paymentsApi } from '@/api/paymentsApi';
 import { toast } from 'sonner';
 
+const PAGE_SIZE = 100;
+
 export const paymentKeys = {
   all: ['payments'] as const,
-  list: (limit?: number) => [...paymentKeys.all, 'list', limit ?? 100] as const,
+  list: (limit?: number) => [...paymentKeys.all, 'list', limit ?? PAGE_SIZE] as const,
   stats: () => [...paymentKeys.all, 'stats'] as const,
   requests: () => [...paymentKeys.all, 'requests'] as const,
 };
 
-export function usePayments(limit = 100) {
+export function usePayments() {
   const queryClient = useQueryClient();
+  // Liste 100'er kayıt büyür ("Daha fazla yükle")
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
 
   const listQuery = useQuery({
     queryKey: paymentKeys.list(limit),
     queryFn: () => paymentsApi.getPayments(limit),
+    placeholderData: (prev) => prev,
     refetchInterval: 15_000,
   });
 
@@ -63,8 +69,14 @@ export function usePayments(limit = 100) {
   const requests = requestsQuery.data ?? [];
   const pendingRequests = requests.filter((r) => r.status === 'pending');
 
+  const payments = listQuery.data ?? [];
+
   return {
-    payments: listQuery.data ?? [],
+    payments,
+    // Limit kadar kayıt geldiyse daha eskileri olabilir
+    hasMorePayments: payments.length >= limit,
+    loadMorePayments: () => setLimit((l) => l + PAGE_SIZE),
+    isLoadingMorePayments: listQuery.isFetching && payments.length < limit,
     requests,
     pendingRequests,
     failedPayments,
