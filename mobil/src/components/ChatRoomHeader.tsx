@@ -41,7 +41,8 @@ export const ChatRoomHeader: React.FC<ChatRoomHeaderProps> = ({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.scale(tokens.spacing.sm) }}>
         <Pressable
           hitSlop={12}
-          onPress={() => router.back()}
+          // Bildirimden açılıp geçmiş yoksa geri tuşu boşa düşmesin, anasayfaya dönsün
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           accessibilityRole="button"
           accessibilityLabel={t.roomHeader.back}
           style={({ pressed }) => [

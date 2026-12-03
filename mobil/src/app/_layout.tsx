@@ -27,7 +27,6 @@ import { setAudioModeAsync } from 'expo-audio';
 function AuthNavigationGate() {
   const { user, isAuthenticated, isLoading } = useAuth();
   usePresenceConnection(user?.id);
-  useNotifications(user?.id);
   const { colors, isDark } = useTheme();
   const segments = useSegments();
   const router = useRouter();
@@ -50,6 +49,11 @@ function AuthNavigationGate() {
 
   const hasProfile = !!profile;
   const isChecking = isLoading || (isAuthenticated && isProfileLoading);
+
+  // Bildirimden gelen yönlendirme sadece Stack çiziliyken ve kullanıcı giriş/profil ekranlarını
+  // geçmişken yapılır; aksi halde aşağıdaki yönlendirme effect'iyle çakışır.
+  const inAuthFlow = segments[0] === '(auth)' || segments[0] === 'auth';
+  useNotifications(user?.id, !isChecking && isAuthenticated && hasProfile && !inAuthFlow);
 
   useEffect(() => {
     if (Platform.OS === 'android') {

@@ -566,7 +566,8 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
           isBlockedByMe={isBlockedByMe}
           isOnline={presence.isOnline}
           statusText={presence.statusText}
-          onBackPress={() => router.back()}
+          // Bildirimden açılıp geçmiş yoksa geri tuşu boşa düşmesin, anasayfaya dönsün
+          onBackPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           onOptionsPress={handleOptionsPress}
         />
 
