@@ -111,6 +111,47 @@ BEGIN
   IF v_view IS NOT NULL THEN
     RAISE EXCEPTION '01: phone/push_token kullanan beklenmeyen view(lar): %. Önce inceleyin.', v_view;
   END IF;
+
+  -- Beyaz listedeki view'lar (public_profiles, admin_logs_view) push_token sütunlarını
+  -- kullanıyorsa dur. İki uygulama da public_profiles'ı select('*') ile okuyor:
+  --  * security_invoker=true ise: 01'den sonra view "permission denied" verir (uygulama kırılır).
+  --  * security_invoker yoksa: view sahibinin yetkisiyle çalışır, push_token sızmaya devam eder.
+  -- Çözüm: view'ı push_token sütunları olmadan yeniden tanımlayın, sonra 01'i tekrar çalıştırın.
+  SELECT string_agg(DISTINCT v.oid::regclass::text || ' (security_invoker='
+                    || coalesce((SELECT option_value FROM pg_options_to_table(v.reloptions)
+                                 WHERE option_name = 'security_invoker'), 'yok/false') || ')', ', ')
+    INTO v_view
+  FROM pg_depend d
+  JOIN pg_rewrite r   ON r.oid = d.objid
+  JOIN pg_class v     ON v.oid = r.ev_class
+  JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+  WHERE d.classid = 'pg_rewrite'::regclass
+    AND d.refobjid = 'public.profiles'::regclass
+    AND a.attname IN ('push_token', 'push_token_platform', 'push_token_updated_at')
+    AND v.oid <> 'public.profiles'::regclass
+    AND v.oid IS DISTINCT FROM to_regclass('public.admin_profiles');
+  IF v_view IS NOT NULL THEN
+    RAISE EXCEPTION '01: push_token sütunlarını kullanan view: %. security_invoker=true ise 01 sonrası "permission denied" verir (public_profiles select(*) kırılır); değilse token sızmaya devam eder. View''ı push_token sütunları olmadan yeniden tanımlayın. 00_on_kontrol Q bölümüne bakın.', v_view;
+  END IF;
+
+  -- profiles'ı tüm satır olarak okuyan SECURITY INVOKER fonksiyon/tetikleyici varsa dur.
+  -- 3. adımdaki tablo düzeyi REVOKE'tan sonra bunlar çağıranın (authenticated) yetkisiyle
+  -- push_token sütunlarını da okumaya çalışır ve "permission denied" alır. Örn.
+  -- messages üzerindeki böyle bir tetikleyici mesaj göndermeyi kırar.
+  -- (Belirli sütun seçen INVOKER fonksiyonlar etkilenmez; 00_on_kontrol V bölümü geniş listeyi verir.)
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_view
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.prokind = 'f'
+    AND NOT p.prosecdef
+    AND (p.prosrc ~* 'select\s+\*\s+(into\s+(strict\s+)?[a-z_0-9.]+\s+)?from\s+(public\.)?profiles\M'
+         OR p.prosrc ~* '\m(public\.)?profiles\s*%\s*rowtype'
+         OR p.prosrc ~* 'push_token'
+         OR p.prorettype = 'public.profiles'::regtype);
+  IF v_view IS NOT NULL THEN
+    RAISE EXCEPTION '01: profiles''ı tüm satır olarak (SELECT * / %%ROWTYPE / push_token) okuyan SECURITY INVOKER fonksiyon(lar): %. 01 sonrası "permission denied" alırlar. Sütunları açıkça seçecek şekilde düzeltin ya da SECURITY DEFINER yapın (push_token''a sadece YAZAN fonksiyon sorun değildir; inceleyip konuşun). 00_on_kontrol V bölümüne bakın.', v_view;
+  END IF;
 END
 $$;
 
@@ -223,7 +264,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT jsonb_build_object('phone', pp.phone)
+  SELECT jsonb_build_object('phone', nullif(btrim(pp.phone), ''))
   FROM (SELECT auth.uid() AS uid) u
   LEFT JOIN public.profile_private pp ON pp.user_id = u.uid
   WHERE u.uid IS NOT NULL;
@@ -232,13 +273,34 @@ REVOKE ALL ON FUNCTION public.get_my_profile_private() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_profile_private() TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------
--- 6. Arama için numara: yetki kontrollü get_callable_phone
+-- 6. Arama için numara: yetki ve hız sınırı kontrollü get_callable_phone
 --    (imza ve dönüş tipi aynı; uygulamadaki çağrılar değişmez)
+--
+--    Hız sınırı: bir kullanıcı 1 saat içinde en fazla 20 FARKLI kişinin numarasını
+--    sorgulayabilir (aynı kişiyi tekrar sorgulamak sayılmaz). Uygulamada fonksiyon
+--    sadece "ara" düğmesinden çağrılıyor (oda mesajı sahibi, sabit ilan sahibi,
+--    DM karşı tarafı); meşru kullanım bu sınıra yaklaşmaz. Sınır aşılınca hata
+--    döner; uygulama bunu "arama başlatılamadı" uyarısı olarak gösterir (çökmez).
+--    Kendisi ve admin sınıra tabi değildir. Kayıtlar 1 günden eski olunca silinir.
 -- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.telefon_sorgu_kaydi (
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  arayan    uuid        NOT NULL,
+  hedef     uuid        NOT NULL,
+  sorgu_at  timestamptz NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE public.telefon_sorgu_kaydi IS
+  'get_callable_phone hız sınırı için kim kimin numarasını sorguladı (en fazla 1 gün tutulur). İstemciye kapalı.';
+CREATE INDEX IF NOT EXISTS telefon_sorgu_kaydi_arayan_idx ON public.telefon_sorgu_kaydi (arayan, sorgu_at);
+ALTER TABLE public.telefon_sorgu_kaydi ENABLE ROW LEVEL SECURITY;    -- politika yok = istemci göremez
+REVOKE ALL ON public.telefon_sorgu_kaydi FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.telefon_sorgu_kaydi TO service_role;
+
+-- Not: kayıt yazdığı için fonksiyon artık VOLATILE (önceki tanım STABLE olabilir).
 CREATE OR REPLACE FUNCTION public.get_callable_phone(p_user_id uuid)
 RETURNS text
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
@@ -246,6 +308,7 @@ DECLARE
   v_uid    uuid := auth.uid();
   v_gizli  boolean;
   v_tel    text;
+  v_sayi   integer;
 BEGIN
   IF v_uid IS NULL OR p_user_id IS NULL THEN
     RETURN NULL;                                   -- girişsiz kullanıcı numara göremez
@@ -259,10 +322,29 @@ BEGIN
   END IF;
 
   SELECT pp.phone INTO v_tel FROM public.profile_private pp WHERE pp.user_id = p_user_id;
+  v_tel := nullif(btrim(v_tel), '');               -- boş metin numara değildir; istemci NULL'u "gizli" gösterir
 
   IF v_uid = p_user_id OR public.is_admin() THEN
-    RETURN v_tel;                                  -- kendisi ve admin her zaman görür
+    RETURN v_tel;                                  -- kendisi ve admin her zaman görür, sınır yok
   END IF;
+
+  -- Hız sınırı (gizli numaralı hedefleri sorgulamak da sayılır: numara taraması yavaşlasın)
+  DELETE FROM public.telefon_sorgu_kaydi
+   WHERE arayan = v_uid AND sorgu_at < now() - interval '1 day';
+
+  IF NOT EXISTS (SELECT 1 FROM public.telefon_sorgu_kaydi
+                 WHERE arayan = v_uid AND hedef = p_user_id
+                   AND sorgu_at > now() - interval '1 hour') THEN
+    SELECT count(DISTINCT hedef) INTO v_sayi
+    FROM public.telefon_sorgu_kaydi
+    WHERE arayan = v_uid AND sorgu_at > now() - interval '1 hour';
+    IF v_sayi >= 20 THEN
+      RAISE EXCEPTION 'TELEFON_SORGU_LIMITI: Çok fazla numara sorguladınız, lütfen daha sonra tekrar deneyin.'
+        USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+
+  INSERT INTO public.telefon_sorgu_kaydi (arayan, hedef) VALUES (v_uid, p_user_id);
 
   IF v_gizli THEN
     RETURN NULL;                                   -- "numaramı gizle" açık
@@ -343,11 +425,22 @@ $$;
 --    sorgularında da çalışmak zorunda), herhangi bir politikada ya da view'da
 --    geçen fonksiyonlar, tetikleyici fonksiyonları, sahibi farklı olanlar.
 --    Uygulama girişten önce hiçbir RPC çağırmıyor (kodda kontrol edildi).
+--    Auth hook'ları (adında "hook" geçen ya da (event jsonb) RETURNS jsonb imzalı
+--    fonksiyonlar) hiç ellenmez: supabase_auth_admin onları PUBLIC üzerinden
+--    çalıştırıyor olabilir, yetki kalkarsa bütün girişler kırılır.
+--    PUBLIC'ten alınan yetki, anon dışındaki Supabase sistem rollerine (varsa)
+--    açıkça geri verilir; böylece sadece anon yetkisini kaybeder.
 -- ---------------------------------------------------------------------
 DO $$
 DECLARE
-  r record;
+  r        record;
+  v_roller text;
 BEGIN
+  SELECT string_agg(quote_ident(rolname), ', ') INTO v_roller
+  FROM pg_roles
+  WHERE rolname IN ('authenticated', 'service_role', 'supabase_auth_admin', 'supabase_storage_admin',
+                    'supabase_realtime_admin', 'authenticator');
+
   FOR r IN
     SELECT p.oid::regprocedure AS imza, p.proacl, p.proowner
     FROM pg_proc p
@@ -358,6 +451,8 @@ BEGIN
       AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
       AND has_function_privilege('anon', p.oid, 'EXECUTE')
       AND p.proname <> 'is_admin'
+      AND p.proname NOT ILIKE '%hook%'
+      AND NOT (p.prorettype = 'jsonb'::regtype AND p.proargtypes::oid[] = ARRAY['jsonb'::regtype::oid])
       AND NOT EXISTS (
         SELECT 1 FROM pg_policies pp
         WHERE (coalesce(pp.qual, '') || ' ' || coalesce(pp.with_check, '')) ~ ('\m' || p.proname || '\('))
@@ -369,7 +464,75 @@ BEGIN
     VALUES ('01', 'fonksiyon_acl', r.imza::text, jsonb_build_object('acl', r.proacl::text, 'sahip', r.proowner))
     ON CONFLICT DO NOTHING;
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon', r.imza);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', r.imza);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %s', r.imza, v_roller);
+  END LOOP;
+END
+$$;
+
+-- ---------------------------------------------------------------------
+-- 9b. Push gönderen / token okuyan / profiles satırı döndüren yardımcılar
+--     Bunları istemci çağırmıyor; tetikleyiciler SECURITY DEFINER olduğu için
+--     sahibinin (postgres) yetkisiyle çağırır, grant'ten etkilenmez. Giriş yapmış
+--     kullanıcı bunları doğrudan çağırıp herkese bildirim atamasın / token okumasın.
+--     Hariç: uygulamanın ve admin panelinin çağırdığı RPC'ler (kodda tarandı),
+--     auth hook'ları, politika/view içinde geçenler, SECURITY INVOKER bir
+--     fonksiyondan çağrılanlar (o zaman çağıranın yetkisi gerekir).
+-- ---------------------------------------------------------------------
+DO $$
+DECLARE
+  r record;
+  v_istemci_rpc constant text[] := ARRAY[
+    -- mobil
+    'get_or_create_conversation', 'clear_conversation', 'delete_direct_message', 'mark_conversation_as_read',
+    'delete_conversation', 'touch_last_seen', 'get_callable_phone', 'delete_room_message', 'reserve_pin',
+    'submit_ban_appeal', 'delete_user_account', 'sync_revenuecat_subscription', 'request_payment',
+    'filter_banned_words', 'get_my_profile_private',
+    -- admin
+    'approve_payment_request', 'reject_payment_request', 'admin_get_logs',
+    -- politikalarda kullanılanlar
+    'is_admin', 'is_blocked'];
+BEGIN
+  FOR r IN
+    SELECT p.oid, p.oid::regprocedure AS imza, p.proname, p.proacl, p.proowner
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.prokind = 'f'
+      AND p.prorettype <> 'trigger'::regtype
+      AND p.proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+      AND p.proname <> ALL (v_istemci_rpc)
+      AND p.proname NOT ILIKE '%hook%'
+      AND NOT (p.prorettype = 'jsonb'::regtype AND p.proargtypes::oid[] = ARRAY['jsonb'::regtype::oid])
+      AND (p.prosrc ILIKE '%push_token%'
+           OR p.prosrc ILIKE '%net.http%'
+           OR p.prosrc ILIKE '%http_post%'
+           OR p.prosrc ILIKE '%exp.host%'
+           OR p.prosrc ILIKE '%send_expo_push%'
+           OR p.prosrc ILIKE '%send_push_notification%'
+           OR p.proname ILIKE '%push%'
+           OR p.prorettype = 'public.profiles'::regtype
+           OR p.prosrc ~* 'to_jsonb\(\s*p\s*\)|row_to_json\(\s*p\s*\)|select\s+\*\s+from\s+(public\.)?profiles')
+      AND (has_function_privilege('authenticated', p.oid, 'EXECUTE')
+           OR has_function_privilege('anon', p.oid, 'EXECUTE'))
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_policies pp
+        WHERE (coalesce(pp.qual, '') || ' ' || coalesce(pp.with_check, '')) ~ ('\m' || p.proname || '\('))
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_views v
+        WHERE v.schemaname = 'public' AND v.definition ~ ('\m' || p.proname || '\('))
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_proc q JOIN pg_namespace qn ON qn.oid = q.pronamespace
+               WHERE qn.nspname = 'public' AND NOT q.prosecdef AND q.oid <> r.oid
+                 AND q.prosrc ~ ('\m' || r.proname || '\(')) THEN
+      RAISE NOTICE '9b: % atlandı (SECURITY INVOKER bir fonksiyondan çağrılıyor)', r.imza;
+      CONTINUE;
+    END IF;
+    INSERT INTO censal_yedek.kayit (adim, tur, nesne, veri)
+    VALUES ('01', 'fonksiyon_acl', r.imza::text, jsonb_build_object('acl', r.proacl::text, 'sahip', r.proowner))
+    ON CONFLICT DO NOTHING;   -- 9. adım yedeklediyse orijinal kayıt korunur
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.imza);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', r.imza);
+    RAISE NOTICE '9b: % artık sadece service_role tarafından çağrılabilir', r.imza;
   END LOOP;
 END
 $$;
@@ -407,6 +570,12 @@ BEGIN
   END IF;
   IF has_table_privilege('authenticated', 'public.profile_private', 'SELECT') THEN
     RAISE EXCEPTION '01 doğrulama: authenticated profile_private okuyabiliyor';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.telefon_sorgu_kaydi', 'SELECT') THEN
+    RAISE EXCEPTION '01 doğrulama: authenticated telefon_sorgu_kaydi okuyabiliyor';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.get_callable_phone(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '01 doğrulama: authenticated get_callable_phone çalıştıramıyor (arama kırılır)';
   END IF;
   IF NOT has_function_privilege('anon', 'public.is_admin()', 'EXECUTE') THEN
     RAISE EXCEPTION '01 doğrulama: anon is_admin() çalıştıramıyor (girişsiz ekranlar kırılır)';

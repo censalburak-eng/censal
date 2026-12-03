@@ -37,6 +37,7 @@ DROP VIEW IF EXISTS public.admin_profiles;
 DROP FUNCTION IF EXISTS public.get_my_profile_private();
 DROP FUNCTION IF EXISTS public.profiles_telefonu_ayir();
 DROP TABLE IF EXISTS public.profile_private;
+DROP TABLE IF EXISTS public.telefon_sorgu_kaydi;
 
 -- 3. get_callable_phone'un orijinal tanımı
 DO $$
