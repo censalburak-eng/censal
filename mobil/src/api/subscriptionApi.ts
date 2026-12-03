@@ -45,7 +45,8 @@ export const getUserPinnedListings = async (
       created_at,
       messages (
         body,
-        type
+        type,
+        is_deleted
       )
     `)
     .eq('user_id', userId)
@@ -66,7 +67,9 @@ export const getUserPinnedListings = async (
     const diffMs = expiresAt.getTime() - now.getTime();
     const hoursLeft = isActive ? Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60))) : 0;
 
-    const msg = Array.isArray(item.messages) ? item.messages[0] : item.messages;
+    const rawMsg = Array.isArray(item.messages) ? item.messages[0] : item.messages;
+    // Silinmiş mesaj RLS'de görünür olabilir (içeriği boş); fetchPinnedListings'teki gibi yokmuş say
+    const msg = rawMsg?.is_deleted ? null : rawMsg;
 
     return {
       id: item.id,
