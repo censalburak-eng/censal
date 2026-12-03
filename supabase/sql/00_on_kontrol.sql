@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 00_on_kontrol.sql  —  SADECE OKUMA (SELECT). Hiçbir şeyi değiştirmez.
 -- =====================================================================
--- Amaç: 01 ve 02'yi uygulamadan önce, dosyaların dayandığı varsayımları
+-- Amaç: 01, 02a ve 02b'yi uygulamadan önce, dosyaların dayandığı varsayımları
 -- canlı veritabanında doğrulamak.
 --
 -- Supabase SQL editörü çoklu sorguda yalnızca SON sonucu gösterdiği için
@@ -29,6 +29,22 @@
 --         CHECK varsa (02 silinen mesajın body'sini '' yapar).
 --   * O : censal_yedek / profile_private / silinen_mesaj_arsivi zaten varsa
 --         daha önce bir uygulama yapılmış demektir; README'deki sırayı kontrol edin.
+--   * C : profiles INSERT/UPDATE politikası auth.uid() = id şartı taşımıyorsa
+--         (başkasının profilini yazmak mümkün demektir; 01 bunu düzeltmez).
+--   * G : is_admin profiles.role (kullanıcının kendi yazabildiği bir sütun) ile
+--         karar veriyorsa. is_blocked "auth.uid()" kontrolü yapmıyorsa bilgi.
+--   * P : hook fonksiyonu (adında "hook" geçen ya da jsonb -> jsonb) varsa
+--         supabase_auth_admin EXECUTE "true" olmalı. 01 adım 9 bunlara dokunmaz.
+--   * M/P2: messages/direct_messages REPLICA IDENTITY "i" (USING INDEX) ise
+--         02a ve 02_geri_al'ı konuşun (dosyalar d/f/n bekliyor). Birincil anahtar
+--         yoksa 02a kendini durdurur.
+--   * J : direct_messages UPDATE politikası alıcıya izin veriyor ve WITH CHECK
+--         yoksa bilgi: 02a alıcı korumasını ekler. messages UPDATE politikası
+--         auth.uid() = user_id dışında birine izin veriyorsa konuşun.
+--   * U : push gönderen / token okuyan bir fonksiyonu istemci çağırıyorsa
+--         (beklenen kolonunda "İSTEMCİ" yazmayan ama mobil/admin kodunda geçen)
+--         01 adım 9b'deki listeye eklenmeli, yoksa o özellik "permission denied" alır.
+--   * S : bir storage bucket'ı public=true ise bilgi (dosya adı bilen herkes indirir).
 -- =====================================================================
 
 WITH fn AS (
@@ -39,6 +55,8 @@ WITH fn AS (
          pg_get_userbyid(p.proowner)         AS sahip,
          p.proconfig,
          p.prorettype::regtype::text         AS donus,
+         p.prorettype                        AS donus_oid,
+         p.proargtypes::oid[]                AS argtip,
          p.prosrc
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -74,7 +92,13 @@ SELECT bolum, nesne, deger, beklenen FROM (
   UNION ALL
   SELECT 'C profiles politika', policyname,
          cmd || ' | roles=' || roles::text || ' | USING: ' || coalesce(qual, '-') || ' | CHECK: ' || coalesce(with_check, '-'),
-         CASE WHEN cmd = 'SELECT' THEN 'profiles_select_authenticated: USING true (01 bunu değiştirmez)' ELSE '' END
+         CASE cmd
+           WHEN 'SELECT' THEN 'profiles_select_authenticated: USING true (01 bunu değiştirmez)'
+           WHEN 'INSERT' THEN 'CHECK auth.uid() = id olmalı (başkası adına profil açılamamalı)'
+           WHEN 'UPDATE' THEN 'USING ve CHECK auth.uid() = id (ya da is_admin()) olmalı; role/is_banned/premium alanları protect_profile_fields ile korunmalı'
+           WHEN 'DELETE' THEN 'olmamalı ya da sadece admin'
+           ELSE ''
+         END
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'profiles'
 
@@ -130,7 +154,11 @@ SELECT bolum, nesne, deger, beklenen FROM (
            WHEN 'get_callable_phone'    THEN 'Telefonu profiles.phone''dan okuyor olmalı; gizleme/engelleme kontrolü var mı? (01 yeniden yazar)'
            WHEN 'delete_room_message'   THEN 'is_deleted = true UPDATE yapmalı (DELETE değil)'
            WHEN 'delete_direct_message' THEN 'is_deleted = true UPDATE yapmalı (DELETE değil)'
-           WHEN 'is_admin'              THEN 'auth.uid() ile admins tablosuna bakmalı'
+           WHEN 'is_admin'              THEN 'auth.uid() ile admins tablosuna bakmalı; profiles.role (kullanıcının yazabildiği sütun) kullanmamalı'
+           WHEN 'is_blocked'            THEN 'bilgi: iki kullanıcı arasında engel var mı? Başkalarının engel ilişkisini sorgulatıyorsa (auth.uid() kontrolü yoksa) not alın'
+           WHEN 'mark_conversation_as_read' THEN 'secdef=true olmalı (02a alıcı koruması secdef RPC''leri etkilemez); sadece read_at yazmalı'
+           WHEN 'clear_conversation'    THEN 'secdef=true olmalı; katılımcı kontrolü yapmalı'
+           WHEN 'delete_conversation'   THEN 'secdef=true olmalı; katılımcı kontrolü yapmalı'
            WHEN 'protect_profile_fields' THEN 'phone değişikliğinde hata fırlatmamalı; auth.uid() NULL iken (SQL editörü) toplu UPDATE''i engellememeli'
            WHEN 'messages_guard'        THEN 'UPDATE''te body/media_key temizlenmesini engellememeli'
            WHEN 'dm_guard'              THEN 'UPDATE''te body/media_key temizlenmesini engellememeli'
@@ -139,7 +167,8 @@ SELECT bolum, nesne, deger, beklenen FROM (
          END
   FROM fn f
   WHERE f.proname IN ('get_callable_phone', 'delete_room_message', 'delete_direct_message', 'is_admin',
-                      'protect_profile_fields', 'messages_guard', 'dm_guard', 'submit_ban_appeal')
+                      'protect_profile_fields', 'messages_guard', 'dm_guard', 'submit_ban_appeal',
+                      'is_blocked', 'mark_conversation_as_read', 'clear_conversation', 'delete_conversation')
 
   -- H. Kaynağında phone / push_token geçen fonksiyonlar -------------------
   UNION ALL
@@ -177,7 +206,12 @@ SELECT bolum, nesne, deger, beklenen FROM (
   SELECT 'J mesaj politika', tablename || '.' || policyname,
          cmd || ' | roles=' || roles::text || ' | USING: ' || coalesce(qual, '-') || ' | CHECK: ' || coalesce(with_check, '-'),
          CASE WHEN cmd = 'SELECT' AND policyname IN ('mesaj okuma', 'dm oku')
-              THEN 'USING tam olarak "((NOT is_deleted) AND " ile başlamalı (02 bu öneki kaldırır)' ELSE '' END
+              THEN 'USING tam olarak "((NOT is_deleted) AND " ile başlamalı (02b bu öneki kaldırır)'
+              WHEN cmd IN ('UPDATE', 'ALL') AND tablename = 'direct_messages'
+              THEN 'alıcıya izin veren UPDATE politikası WITH CHECK''siz ise 02a alıcı koruması gerekli (read_at dışı değişiklik engellenir)'
+              WHEN cmd IN ('UPDATE', 'ALL') AND tablename = 'messages'
+              THEN 'USING ve CHECK auth.uid() = user_id (ya da is_admin()) olmalı'
+              ELSE '' END
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename IN ('messages', 'direct_messages')
 
@@ -204,7 +238,7 @@ SELECT bolum, nesne, deger, beklenen FROM (
   UNION ALL
   SELECT 'M realtime', pt.schemaname || '.' || pt.tablename,
          'replica_identity=' || c.relreplident,
-         'messages ve direct_messages yayında olmalı (f = FULL)'
+         'messages ve direct_messages yayında olmalı. 02a öncesi f (FULL) beklenir, 02a sonrası d (DEFAULT)'
   FROM pg_publication_tables pt
   JOIN pg_namespace n ON n.nspname = pt.schemaname
   JOIN pg_class c     ON c.relnamespace = n.oid AND c.relname = pt.tablename
@@ -224,6 +258,106 @@ SELECT bolum, nesne, deger, beklenen FROM (
          (SELECT count(*) FROM public.direct_messages WHERE is_deleted)::text,
          '02 bunları arşivleyip içeriğini temizler'
 
+  -- P. Auth hook fonksiyonları (01 adım 9 bunları hariç tutar) ------------
+  UNION ALL
+  SELECT 'P hook', f.imza,
+         'secdef=' || f.prosecdef || ' | sahip=' || f.sahip
+           || ' | auth_admin=' || CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin')
+                                       THEN has_function_privilege('supabase_auth_admin', f.oid, 'EXECUTE')::text ELSE 'rol yok' END
+           || ' | anon=' || has_function_privilege('anon', f.oid, 'EXECUTE')
+           || ' | auth=' || has_function_privilege('authenticated', f.oid, 'EXECUTE'),
+         'auth_admin=true olmalı (hook giriş sırasında supabase_auth_admin ile çalışır); 01 dokunmaz'
+  FROM fn f
+  WHERE f.proname ILIKE '%hook%'
+     OR (f.donus_oid = 'jsonb'::regtype AND f.argtip = ARRAY['jsonb'::regtype::oid])
+
+  -- P2. REPLICA IDENTITY ve birincil anahtar (yayında olmasa da) ----------
+  UNION ALL
+  SELECT 'P2 replica identity', c.oid::regclass::text,
+         'relreplident=' || c.relreplident
+           || ' | birincil_anahtar=' || EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'p'),
+         '02a öncesi f, sonrası d. birincil_anahtar=true olmalı (yoksa 02a durur)'
+  FROM pg_class c
+  WHERE c.oid IN ('public.messages'::regclass, 'public.direct_messages'::regclass)
+
+  -- Q. View tanımları -------------------------------------------------------
+  UNION ALL
+  SELECT 'Q view tanim', c.oid::regclass::text,
+         'secenek=' || coalesce(array_to_string(c.reloptions, ','), '-')
+           || ' | acl=' || coalesce(c.relacl::text, '(varsayılan)')
+           || ' | tanim=' || pg_get_viewdef(c.oid, true),
+         CASE c.relname
+           WHEN 'public_profiles' THEN 'phone/push_token SEÇMEMELİ; security_invoker yoksa sahibinin yetkisiyle çalışır (01 sütun yetkisini aşar)'
+           WHEN 'admin_logs_view' THEN 'is_admin() filtresi olmalı; yoksa 03_admin_logs_view.sql'
+           WHEN 'admin_profiles'  THEN '01 oluşturur; is_admin() filtresi olmalı'
+           ELSE '' END
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
+    AND c.relname IN ('public_profiles', 'admin_logs_view', 'admin_profiles')
+
+  -- R. ban_appeals / admin_logs politikaları -------------------------------
+  UNION ALL
+  SELECT 'R politika', tablename || '.' || policyname,
+         cmd || ' | roles=' || roles::text || ' | USING: ' || coalesce(qual, '-') || ' | CHECK: ' || coalesce(with_check, '-'),
+         CASE WHEN cmd IN ('SELECT', 'ALL')
+              THEN 'SELECT sadece admin (is_admin()) ya da kayıt sahibi (auth.uid() = user_id) olmalı; true ise herkes okur'
+              ELSE '' END
+  FROM pg_policies
+  WHERE schemaname = 'public' AND tablename IN ('ban_appeals', 'admin_logs')
+
+  UNION ALL
+  SELECT 'R sayim', 'ban_appeals.user_phone dolu',
+         CASE WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = 'public' AND table_name = 'ban_appeals' AND column_name = 'user_phone')
+              THEN 'sütun yok'
+              ELSE (xpath('/row/x/text()', query_to_xml(
+                     'SELECT count(*) AS x FROM public.ban_appeals WHERE coalesce(btrim(user_phone::text), '''') <> ''''',
+                     false, true, '')))[1]::text END,
+         'bilgi: telefon burada da kopya olarak duruyor; R politikası herkese açıksa sızıntı devam eder (temizlik önerisi README''de)'
+
+  -- S. Storage bucket'ları -------------------------------------------------
+  UNION ALL
+  SELECT 'S storage', 'buckets (id=public)',
+         CASE WHEN to_regclass('storage.buckets') IS NULL THEN 'storage.buckets yok'
+              ELSE coalesce((xpath('/row/x/text()', query_to_xml(
+                     'SELECT string_agg(id || ''='' || public::text, '', '' ORDER BY id) AS x FROM storage.buckets',
+                     false, true, '')))[1]::text, '(bucket yok)') END,
+         'bilgi: public=true bucket''taki dosyalar URL''yi bilen herkese açık (mesaj medyası için private önerilir)'
+
+  -- T. hide_phone dağılımı -------------------------------------------------
+  UNION ALL
+  SELECT 'T hide_phone', 'true / false / null',
+         CASE WHEN NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'hide_phone')
+              THEN 'sütun yok (01 get_callable_phone hide_phone kullanıyor: DUR)'
+              ELSE (xpath('/row/x/text()', query_to_xml(
+                     'SELECT count(*) FILTER (WHERE hide_phone) || '' / '' || count(*) FILTER (WHERE NOT hide_phone)'
+                     || ' || '' / '' || count(*) FILTER (WHERE hide_phone IS NULL) AS x FROM public.profiles',
+                     false, true, '')))[1]::text END,
+         'bilgi: false olanların numarası get_callable_phone ile (saatte 20 farklı kişi sınırıyla) alınabilir'
+
+  -- U. Push gönderen / token okuyan fonksiyonlar (01 adım 9b) -------------
+  UNION ALL
+  SELECT 'U push/token fonksiyon', f.imza,
+         'secdef=' || f.prosecdef || ' | donus=' || f.donus
+           || ' | anon=' || has_function_privilege('anon', f.oid, 'EXECUTE')
+           || ' | auth=' || has_function_privilege('authenticated', f.oid, 'EXECUTE'),
+         CASE WHEN f.donus = 'trigger' THEN 'tetikleyici fonksiyonu: 9b dokunmaz'
+              WHEN f.proname = ANY (ARRAY['get_or_create_conversation', 'clear_conversation', 'delete_direct_message',
+                     'mark_conversation_as_read', 'delete_conversation', 'touch_last_seen', 'get_callable_phone',
+                     'delete_room_message', 'reserve_pin', 'submit_ban_appeal', 'delete_user_account',
+                     'sync_revenuecat_subscription', 'request_payment', 'filter_banned_words', 'get_my_profile_private',
+                     'approve_payment_request', 'reject_payment_request', 'admin_get_logs', 'is_admin', 'is_blocked'])
+                   THEN 'İSTEMCİ çağırıyor: 9b dokunmaz'
+              ELSE 'istemci çağırmıyor: auth=true ise 9b authenticated/anon EXECUTE yetkisini kaldırır (politika/view/INVOKER kullanıyorsa atlar)' END
+  FROM fn f
+  WHERE f.proname NOT ILIKE '%hook%'
+    AND (f.prosrc ILIKE '%push_token%' OR f.prosrc ILIKE '%net.http%' OR f.prosrc ILIKE '%http_post%'
+         OR f.prosrc ILIKE '%exp.host%' OR f.prosrc ILIKE '%send_expo_push%' OR f.prosrc ILIKE '%send_push_notification%'
+         OR f.proname ILIKE '%push%' OR f.donus = 'profiles'
+         OR f.prosrc ~* 'to_jsonb\(\s*p\s*\)|row_to_json\(\s*p\s*\)|select\s+\*\s+from\s+(public\.)?profiles')
+
   -- O. Daha önce uygulama yapılmış mı? ----------------------------------
   UNION ALL
   SELECT 'O onceki calisma', 'schema censal_yedek',
@@ -237,6 +371,12 @@ SELECT bolum, nesne, deger, beklenen FROM (
   UNION ALL
   SELECT 'O onceki calisma', 'public.silinen_mesaj_arsivi',
          (to_regclass('public.silinen_mesaj_arsivi') IS NOT NULL)::text, 'ilk uygulamadan önce false'
+  UNION ALL
+  SELECT 'O onceki calisma', 'public.telefon_sorgu_kaydi',
+         (to_regclass('public.telefon_sorgu_kaydi') IS NOT NULL)::text, 'ilk uygulamadan önce false'
+  UNION ALL
+  SELECT 'O onceki calisma', 'public.direct_messages_alici_korumasi()',
+         (to_regprocedure('public.direct_messages_alici_korumasi()') IS NOT NULL)::text, 'ilk uygulamadan önce false'
   UNION ALL
   SELECT 'O onceki calisma', 'public.get_my_profile_private()',
          (to_regprocedure('public.get_my_profile_private()') IS NOT NULL)::text, 'ilk uygulamadan önce false'
