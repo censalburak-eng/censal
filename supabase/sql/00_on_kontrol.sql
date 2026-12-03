@@ -45,6 +45,16 @@
 --         (beklenen kolonunda "İSTEMCİ" yazmayan ama mobil/admin kodunda geçen)
 --         01 adım 9b'deki listeye eklenmeli, yoksa o özellik "permission denied" alır.
 --   * S : bir storage bucket'ı public=true ise bilgi (dosya adı bilen herkes indirir).
+--   * Q : public_profiles push_token sütunlarını kullanıyorsa (iki uygulama da
+--         select('*') ile okuyor) 01 kendini durdurur: view'ı bu sütunlar olmadan
+--         yeniden tanımlamak gerekir.
+--   * V : profiles'ı SELECT * / %ROWTYPE ile okuyan ya da push_token okuyan
+--         SECURITY INVOKER fonksiyon/tetikleyici varsa 01 kendini durdurur.
+--         tum_satir_json=true satırlarını elle inceleyin (01 bunları yakalamaz).
+--   * W : profiles.phone üzerinde UNIQUE index varsa yeni uygulama 01'den önce
+--         yayınlanmamalı.
+--   * X : "DİKKAT: INVOKER ve is_deleted filtresi yok" satırı varsa 02b'den sonra
+--         o fonksiyon silinmiş mesajları da sayar; konuşun.
 -- =====================================================================
 
 WITH fn AS (
@@ -287,7 +297,7 @@ SELECT bolum, nesne, deger, beklenen FROM (
            || ' | acl=' || coalesce(c.relacl::text, '(varsayılan)')
            || ' | tanim=' || pg_get_viewdef(c.oid, true),
          CASE c.relname
-           WHEN 'public_profiles' THEN 'phone/push_token SEÇMEMELİ; security_invoker yoksa sahibinin yetkisiyle çalışır (01 sütun yetkisini aşar)'
+           WHEN 'public_profiles' THEN 'push_token SEÇMEMELİ (seçiyorsa 01 durur). security_invoker=true ise çağıranın yetkisiyle çalışır, false/yok ise sahibinin (sütun yetkisini aşar)'
            WHEN 'admin_logs_view' THEN 'is_admin() filtresi olmalı; yoksa 03_admin_logs_view.sql'
            WHEN 'admin_profiles'  THEN '01 oluşturur; is_admin() filtresi olmalı'
            ELSE '' END
@@ -357,6 +367,59 @@ SELECT bolum, nesne, deger, beklenen FROM (
          OR f.prosrc ILIKE '%exp.host%' OR f.prosrc ILIKE '%send_expo_push%' OR f.prosrc ILIKE '%send_push_notification%'
          OR f.proname ILIKE '%push%' OR f.donus = 'profiles'
          OR f.prosrc ~* 'to_jsonb\(\s*p\s*\)|row_to_json\(\s*p\s*\)|select\s+\*\s+from\s+(public\.)?profiles')
+
+  -- V. profiles okuyan SECURITY INVOKER fonksiyonlar ----------------------
+  --    01'deki tablo düzeyi REVOKE'tan sonra bunlar çağıranın yetkisiyle çalışır:
+  --    SELECT * / %ROWTYPE / push_token okuyan varsa "permission denied" alır.
+  UNION ALL
+  SELECT 'V invoker->profiles', f.imza,
+         'donus=' || f.donus
+           || ' | select_yildiz=' || (f.prosrc ~* 'select\s+\*\s+(into\s+(strict\s+)?[a-z_0-9.]+\s+)?from\s+(public\.)?profiles\M')
+           || ' | rowtype=' || (f.prosrc ~* '\m(public\.)?profiles\s*%\s*rowtype')
+           || ' | push_token=' || (f.prosrc ILIKE '%push_token%')
+           || ' | tum_satir_json=' || (f.prosrc ~* '(to_jsonb|row_to_json)\(\s*[a-z_]+\s*\)'),
+         CASE WHEN f.donus = 'trigger'
+              THEN 'TETİKLEYİCİ: select_yildiz/rowtype/push_token true ise 01 bunu durdurur; tum_satir_json true ise elle inceleyin (mesaj gönderme kırılabilir)'
+              ELSE 'select_yildiz/rowtype/push_token true ise 01 durur; tum_satir_json true ise elle inceleyin' END
+  FROM fn f
+  WHERE NOT f.prosecdef
+    AND f.prosrc ~* '\m(public\.)?profiles\M'
+
+  -- W. profiles.phone üzerindeki index'ler (pg_constraint'te görünmeyenler dahil)
+  UNION ALL
+  SELECT 'W phone index', i.indexrelid::regclass::text,
+         'unique=' || i.indisunique || ' | ' || pg_get_indexdef(i.indexrelid),
+         'unique=true ise: yeni uygulama 01''den ÖNCE yayınlanmamalı (numara silinince '''' yazılır, ikinci kullanıcıda çakışır). 01 sonrası phone hep NULL, sorun yok'
+  FROM pg_index i
+  WHERE i.indrelid = 'public.profiles'::regclass
+    AND pg_get_indexdef(i.indexrelid) ~* '\mphone\M'
+
+  -- X. Silinmiş mesajları 02b'den sonra görmeye başlayacak olanlar ---------
+  --    SECURITY DEFINER fonksiyonlar zaten RLS'i atlıyordu (değişiklik yok).
+  --    INVOKER fonksiyonlar ve security_invoker view'lar 02b sonrası silinmiş
+  --    satırları da görür (içerik boş, is_deleted = true).
+  UNION ALL
+  SELECT 'X silinmis gorur', f.imza,
+         'secdef=' || f.prosecdef || ' | is_deleted_filtresi=' || (f.prosrc ILIKE '%is_deleted%'),
+         CASE WHEN f.prosecdef AND f.prosrc NOT ILIKE '%is_deleted%'
+                THEN 'bilgi: RLS''i zaten atlıyordu, silinmişleri 02''den önce de görüyordu (ör. silinmiş mesaja pin). 02 değiştirmez'
+              WHEN f.prosecdef THEN ''
+              WHEN f.prosrc ILIKE '%is_deleted%' THEN 'INVOKER ama is_deleted geçiyor: filtreyi elle doğrulayın'
+              ELSE 'DİKKAT: INVOKER ve is_deleted filtresi yok -> 02b sonrası silinmiş mesajları da sayar/döndürür' END
+  FROM fn f
+  WHERE f.prosrc ~* '\m(public\.)?(messages|direct_messages)\M'
+    AND f.donus <> 'trigger'
+
+  UNION ALL
+  SELECT 'X silinmis gorur (view)', c.oid::regclass::text,
+         'security_invoker=' || coalesce((SELECT option_value FROM pg_options_to_table(c.reloptions)
+                                          WHERE option_name = 'security_invoker'), 'yok/false')
+           || ' | is_deleted_filtresi=' || (pg_get_viewdef(c.oid, true) ILIKE '%is_deleted%'),
+         'security_invoker=true ve filtre yoksa 02b sonrası silinmişleri de gösterir; false ise view zaten RLS''siz (sahip yetkisi) çalışıyordu'
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
+    AND pg_get_viewdef(c.oid, true) ~* '\m(public\.)?(messages|direct_messages)\M'
 
   -- O. Daha önce uygulama yapılmış mı? ----------------------------------
   UNION ALL

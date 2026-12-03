@@ -15,7 +15,9 @@ Her dosya tek transaction'dır: hata olursa hiçbir şey değişmez. Hepsi tekra
 
 0. **Önce admin panelini ve uygulamanın yeni sürümünü hazırlayın.** Bu daldaki istemci kodu SQL'den
    önce de sonra da çalışır. Admin paneli SQL'den hemen sonra yayınlanmalı, yoksa eski panelde
-   telefonlar boş görünür (hata vermez).
+   telefonlar boş görünür (hata vermez). İstisna: 00'da `W phone index` satırında `unique=true`
+   çıkarsa yeni mobil sürümü **01'den sonra** yayınlayın (01'den önce numara silen iki kullanıcı
+   `profiles.phone`'a `''` yazar ve ikincisi UNIQUE hatası alır).
 1. `00_on_kontrol.sql` çalıştırın. Sonuç tablosunda `beklenen` sütunuyla `deger` sütununu
    karşılaştırın. Dosyanın başındaki "NE ZAMAN DURMALI" listesinden biri varsa durun.
    Özellikle bakılacaklar: `P hook` (hook varsa auth_admin=true), `U push/token fonksiyon`
@@ -74,6 +76,20 @@ uygulama sırasında alınan yedekten (`censal_yedek.kayit`) eski haline döndü
   kendi numarası `get_my_profile_private()`, arama `get_callable_phone(uuid)`, admin `admin_profiles`.
   Uygulama `profiles.phone`'a yazmaya devam eder; tetikleyici numarayı alıp taşır.
   NULL yazmak "değişiklik yok", boş metin ('') yazmak "numarayı sil" demektir.
+- **`profiles`'a ileride eklenen sütunlar istemciden okunamaz.** 01, tablo düzeyindeki SELECT
+  yetkisini kaldırıp mevcut sütunlara tek tek yetki veriyor. Yeni bir sütun eklendiğinde,
+  uygulama okuyacaksa açıkça yetki verin, yoksa o sütunu seçen sorgu "permission denied" alır:
+  `grant select (yeni_sutun) on public.profiles to anon, authenticated;`
+  Gizli kalması gereken bir sütunsa (token vb.) bu satırı çalıştırmayın.
+- **01 kendini durdurursa:** push_token kullanan bir view (`public_profiles` dahil) ya da
+  `profiles`'ı `SELECT *` / `%ROWTYPE` ile okuyan bir SECURITY INVOKER fonksiyon/tetikleyici
+  bulunmuş demektir. Hata mesajı nesnenin adını verir; düzeltip 01'i tekrar çalıştırın
+  (transaction geri alındığı için hiçbir şey değişmemiştir).
+- **Silinmiş mesajları gören sunucu fonksiyonları:** `reserve_pin`, `mark_conversation_as_read`,
+  silme fonksiyonları ve bildirim tetikleyicileri SECURITY DEFINER; RLS'i zaten atlıyorlardı,
+  02b onlar için bir şey değiştirmez. (Örneğin `reserve_pin` silinmiş bir mesaja pin
+  koymayı engellemiyorsa bu 02'den önce de mümkündü; 00 `X silinmis gorur` satırına bakın.)
+  INVOKER fonksiyon ya da `security_invoker` view'lar 02b'den sonra silinmiş satırları da görür.
 - **Telefon sorgu sınırı:** `get_callable_phone` her başarılı denemeyi `telefon_sorgu_kaydi`
   tablosuna yazar (istemci okuyamaz/yazamaz, 1 günden eski kayıtlar kendiliğinden silinir).
   Bir saatte 20 farklı kişiden sonra `TELEFON_SORGU_LIMITI` hatası döner. Sınır numaranın

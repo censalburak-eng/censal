@@ -111,6 +111,47 @@ BEGIN
   IF v_view IS NOT NULL THEN
     RAISE EXCEPTION '01: phone/push_token kullanan beklenmeyen view(lar): %. Önce inceleyin.', v_view;
   END IF;
+
+  -- Beyaz listedeki view'lar (public_profiles, admin_logs_view) push_token sütunlarını
+  -- kullanıyorsa dur. İki uygulama da public_profiles'ı select('*') ile okuyor:
+  --  * security_invoker=true ise: 01'den sonra view "permission denied" verir (uygulama kırılır).
+  --  * security_invoker yoksa: view sahibinin yetkisiyle çalışır, push_token sızmaya devam eder.
+  -- Çözüm: view'ı push_token sütunları olmadan yeniden tanımlayın, sonra 01'i tekrar çalıştırın.
+  SELECT string_agg(DISTINCT v.oid::regclass::text || ' (security_invoker='
+                    || coalesce((SELECT option_value FROM pg_options_to_table(v.reloptions)
+                                 WHERE option_name = 'security_invoker'), 'yok/false') || ')', ', ')
+    INTO v_view
+  FROM pg_depend d
+  JOIN pg_rewrite r   ON r.oid = d.objid
+  JOIN pg_class v     ON v.oid = r.ev_class
+  JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+  WHERE d.classid = 'pg_rewrite'::regclass
+    AND d.refobjid = 'public.profiles'::regclass
+    AND a.attname IN ('push_token', 'push_token_platform', 'push_token_updated_at')
+    AND v.oid <> 'public.profiles'::regclass
+    AND v.oid IS DISTINCT FROM to_regclass('public.admin_profiles');
+  IF v_view IS NOT NULL THEN
+    RAISE EXCEPTION '01: push_token sütunlarını kullanan view: %. security_invoker=true ise 01 sonrası "permission denied" verir (public_profiles select(*) kırılır); değilse token sızmaya devam eder. View''ı push_token sütunları olmadan yeniden tanımlayın. 00_on_kontrol Q bölümüne bakın.', v_view;
+  END IF;
+
+  -- profiles'ı tüm satır olarak okuyan SECURITY INVOKER fonksiyon/tetikleyici varsa dur.
+  -- 3. adımdaki tablo düzeyi REVOKE'tan sonra bunlar çağıranın (authenticated) yetkisiyle
+  -- push_token sütunlarını da okumaya çalışır ve "permission denied" alır. Örn.
+  -- messages üzerindeki böyle bir tetikleyici mesaj göndermeyi kırar.
+  -- (Belirli sütun seçen INVOKER fonksiyonlar etkilenmez; 00_on_kontrol V bölümü geniş listeyi verir.)
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_view
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.prokind = 'f'
+    AND NOT p.prosecdef
+    AND (p.prosrc ~* 'select\s+\*\s+(into\s+(strict\s+)?[a-z_0-9.]+\s+)?from\s+(public\.)?profiles\M'
+         OR p.prosrc ~* '\m(public\.)?profiles\s*%\s*rowtype'
+         OR p.prosrc ~* 'push_token'
+         OR p.prorettype = 'public.profiles'::regtype);
+  IF v_view IS NOT NULL THEN
+    RAISE EXCEPTION '01: profiles''ı tüm satır olarak (SELECT * / %%ROWTYPE / push_token) okuyan SECURITY INVOKER fonksiyon(lar): %. 01 sonrası "permission denied" alırlar. Sütunları açıkça seçecek şekilde düzeltin ya da SECURITY DEFINER yapın (push_token''a sadece YAZAN fonksiyon sorun değildir; inceleyip konuşun). 00_on_kontrol V bölümüne bakın.', v_view;
+  END IF;
 END
 $$;
 
@@ -223,7 +264,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT jsonb_build_object('phone', pp.phone)
+  SELECT jsonb_build_object('phone', nullif(btrim(pp.phone), ''))
   FROM (SELECT auth.uid() AS uid) u
   LEFT JOIN public.profile_private pp ON pp.user_id = u.uid
   WHERE u.uid IS NOT NULL;
@@ -281,6 +322,7 @@ BEGIN
   END IF;
 
   SELECT pp.phone INTO v_tel FROM public.profile_private pp WHERE pp.user_id = p_user_id;
+  v_tel := nullif(btrim(v_tel), '');               -- boş metin numara değildir; istemci NULL'u "gizli" gösterir
 
   IF v_uid = p_user_id OR public.is_admin() THEN
     RETURN v_tel;                                  -- kendisi ve admin her zaman görür, sınır yok
