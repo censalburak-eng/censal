@@ -23,22 +23,41 @@ export type MergeLatestOptions<T> = MergeAccessors<T> & {
   isExcluded?: (id: string) => boolean;
 };
 
+const TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+
 /**
- * Zaman damgasını milisaniyeye çevirir.
- * Postgres mikro saniye (6 hane) döndürebilir; bazı JS motorları 3 haneden fazlasını
- * ayrıştıramadığı için fazla haneler kırpılır. Ayrıştırılamazsa 0 döner.
+ * Zaman damgasını mikro saniye hassasiyetli sayıya çevirir (sıralama ve sınır karşılaştırması için).
+ * Desteklenen biçimler: PostgREST/realtime (`2026-12-03T10:00:00.123456+00:00`), Postgres metin
+ * çıktısı (`2026-12-03 10:00:00.123456+00`), JS (`...123Z`), kesirsiz ya da kısa kesirli değerler.
+ * Bazı JS motorları 3 haneden fazla kesri ayrıştıramadığı için kesir elle işlenir.
+ * Ayrıştırılamazsa 0 döner. Değer ~1,8e15 olup Number.MAX_SAFE_INTEGER sınırının altındadır.
  */
-export const toMillis = (iso: string | null | undefined): number => {
+export const toMicros = (iso: string | null | undefined): number => {
   if (!iso) return 0;
-  const normalized = iso.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1');
-  const t = Date.parse(normalized);
-  return Number.isNaN(t) ? 0 : t;
+  const match = TIMESTAMP_RE.exec(iso.trim());
+  if (!match) return 0;
+  const [, date, time, fraction = '', rawOffset] = match;
+  const digits = `${fraction}000000`;
+  let offset = 'Z';
+  if (rawOffset && rawOffset.toUpperCase() !== 'Z') {
+    const sign = rawOffset[0];
+    const nums = rawOffset.slice(1).replace(':', '');
+    offset = `${sign}${nums.slice(0, 2)}:${(nums.slice(2) || '00').padEnd(2, '0')}`;
+  }
+  // Saniyesiz değer (ör. 10:00) için saniye ekle
+  const fullTime = time.length === 5 ? `${time}:00` : time;
+  const ms = Date.parse(`${date}T${fullTime}.${digits.slice(0, 3)}${offset}`);
+  if (Number.isNaN(ms)) return 0;
+  return ms * 1000 + Number(digits.slice(3, 6));
 };
+
+/** Zaman damgasını milisaniyeye çevirir (mikro saniyeler atılır). Ayrıştırılamazsa 0 döner. */
+export const toMillis = (iso: string | null | undefined): number => Math.floor(toMicros(iso) / 1000);
 
 /** createdAt'e göre artan, kararlı sıralama (eşitlikte girdi sırası korunur). */
 export const sortByCreatedAt = <T>(list: readonly T[], getCreatedAt: (m: T) => string): T[] =>
   list
-    .map((m, i) => ({ m, i, t: toMillis(getCreatedAt(m)) }))
+    .map((m, i) => ({ m, i, t: toMicros(getCreatedAt(m)) }))
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((x) => x.m);
 
@@ -54,9 +73,10 @@ const dedupeKeepLast = <T>(list: readonly T[], getId: (m: T) => string): T[] => 
  *
  * - Taze sayfa kısaysa (< pageSize) sohbetin tamamı gelmiştir: korunan mesajlar dışındaki
  *   bütün önbellek atılır (silinenler düşer).
- * - Doluysa: taze sayfanın en eskisinden (sınır) eski önbellek mesajları korunur (yüklenmiş eski
- *   sayfalar kaybolmaz); sınır ve sonrasındaki önbellek mesajları taze sayfayla değiştirilir
- *   (o aralıkta silinenler düşer).
+ * - Doluysa: taze sayfanın en eskisinden (sınır) eski ya da ona EŞİT zamanlı önbellek mesajları
+ *   korunur (yüklenmiş eski sayfalar kaybolmaz; aynı anda yazılmış ama sayfaya sığmamış kardeş
+ *   mesaj "silinmiş" sayılmaz). Sınırdan yeni önbellek mesajları taze sayfayla değiştirilir
+ *   (o aralıkta silinenler düşer). Karşılaştırma mikro saniye hassasiyetindedir.
  * - Korunan mesajlar (geçici / sorgu sırasında gelen) her durumda kalır.
  * - id ile tekilleştirilir; çakışmada taze sunucu verisi kazanır. Sonuç createdAt'e göre sıralıdır.
  */
@@ -72,7 +92,7 @@ export const mergeLatestPage = <T>(
   const isCompleteHistory = fresh.length < pageSize;
   const boundary = isCompleteHistory
     ? Number.POSITIVE_INFINITY
-    : Math.min(...fresh.map((m) => toMillis(getCreatedAt(m))));
+    : Math.min(...fresh.map((m) => toMicros(getCreatedAt(m))));
 
   const keptOlder: T[] = [];
   const keptProtected: T[] = [];
@@ -83,7 +103,7 @@ export const mergeLatestPage = <T>(
       keptProtected.push(m);
       continue;
     }
-    if (!isCompleteHistory && toMillis(getCreatedAt(m)) < boundary) {
+    if (!isCompleteHistory && toMicros(getCreatedAt(m)) <= boundary) {
       keptOlder.push(m);
     }
     // aksi halde: taze aralıkta ama sunucuda yok => silinmiş, düşür
@@ -119,10 +139,10 @@ export const upsertSorted = <T>(list: readonly T[], item: T, opts: MergeAccessor
   if (list.some((m) => getId(m) === id)) {
     return list.map((m) => (getId(m) === id ? item : m));
   }
-  const t = toMillis(getCreatedAt(item));
+  const t = toMicros(getCreatedAt(item));
   // Çoğu durumda yeni mesaj en sona gider; sondan geriye doğru yer ara.
   let insertAt = list.length;
-  while (insertAt > 0 && toMillis(getCreatedAt(list[insertAt - 1])) > t) {
+  while (insertAt > 0 && toMicros(getCreatedAt(list[insertAt - 1])) > t) {
     insertAt -= 1;
   }
   return [...list.slice(0, insertAt), item, ...list.slice(insertAt)];
