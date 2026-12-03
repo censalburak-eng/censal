@@ -385,7 +385,8 @@ export const useRoomMessages = (roomId: number) => {
           patchMessage(id, (m) => ({
             ...m,
             body: updatedMsg.body ?? m.body,
-            caption: updatedMsg.caption,
+            // Olayda gelmeyen alan (değişmeyen TOAST'lı sütun) mevcut değeri silmesin
+            caption: updatedMsg.caption !== undefined ? updatedMsg.caption : m.caption,
             isEdited: updatedMsg.is_edited ?? m.isEdited,
           }));
         }

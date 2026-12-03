@@ -416,9 +416,16 @@ export const useDirectMessages = (conversationId: string, currentUserId?: string
             }
             return;
           }
+          // Sadece olayda gerçekten gelen alanları uygula. REPLICA IDENTITY DEFAULT'ta değişmeyen
+          // uzun (TOAST'lı) sütunlar, ör. uzun mesaj metni, UPDATE olayında hiç gelmeyebilir;
+          // normalize edilmiş varsayılan ('') mevcut metni ezmesin.
+          const raw = (payload.new ?? {}) as Record<string, unknown>;
+          const patch = Object.fromEntries(
+            Object.entries(updatedDm).filter(([field]) => raw[field] !== undefined)
+          ) as Partial<DirectMessage>;
           queryClient.setQueryData<DirectMessage[]>(key, (old) =>
             old?.map((m) =>
-              m.id === updatedDm.id ? { ...m, ...updatedDm, replyToMessage: m.replyToMessage } : m
+              m.id === updatedDm.id ? { ...m, ...patch, id: m.id, replyToMessage: m.replyToMessage } : m
             )
           );
         }
