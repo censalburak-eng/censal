@@ -212,6 +212,8 @@ const _doFetchConversations = async (
         .from('direct_messages')
         .select('conversation_id, body, sender_id, read_at, created_at')
         .in('conversation_id', conversationIds)
+        // Silinmiş DM'ler artık RLS'de görünür (içerikleri boş); son mesaj ve okunmamış sayısına girmesin
+        .eq('is_deleted', false)
         .order('created_at', { ascending: false })
         .limit(100)
       : Promise.resolve({ data: [] as any[], error: null }),
@@ -374,7 +376,9 @@ export const fetchDirectMessages = async (
       const { data: missingParents } = await supabase
         .from('direct_messages')
         .select('id, body, type, sender_id')
-        .in('id', missingReplyIds);
+        .in('id', missingReplyIds)
+        // Silinmiş yanıtlanan mesaj önizlemede boş balon olarak görünmesin
+        .eq('is_deleted', false);
 
       if (missingParents) {
         missingParents.forEach((p: any) => mapById.set(String(p.id), p));

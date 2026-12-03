@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/client';
+import { queryAdminProfiles } from './adminProfiles';
 
 export type AdminUser = {
   id: string;
@@ -23,18 +24,19 @@ export const usersApi = {
   async getUsers(search?: string, limit = 100): Promise<AdminUser[]> {
     const supabase = createClient();
 
-    let query = supabase
-      .from('profiles')
-      .select('id, first_name, last_name, phone, is_banned, banned_at, banned_reason, role, city_id, avatar_url, created_at')
-      .order('created_at', { ascending: false })
-      .limit(limit);
+    const { data: profiles, error: profilesErr } = await queryAdminProfiles((table) => {
+      let query = supabase
+        .from(table)
+        .select('id, first_name, last_name, phone, is_banned, banned_at, banned_reason, role, city_id, avatar_url, created_at')
+        .order('created_at', { ascending: false })
+        .limit(limit);
 
-    if (search && search.trim().length > 0) {
-      const term = search.trim();
-      query = query.or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%,phone.ilike.%${term}%`);
-    }
-
-    const { data: profiles, error: profilesErr } = await query;
+      if (search && search.trim().length > 0) {
+        const term = search.trim();
+        query = query.or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%,phone.ilike.%${term}%`);
+      }
+      return query;
+    });
     if (profilesErr) throw profilesErr;
     if (!profiles || profiles.length === 0) return [];
 
@@ -270,10 +272,9 @@ export const usersApi = {
     if (!admins || admins.length === 0) return [];
 
     const userIds = admins.map((a) => a.user_id);
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('id, first_name, last_name, phone')
-      .in('id', userIds);
+    const { data: profiles } = await queryAdminProfiles((table) =>
+      supabase.from(table).select('id, first_name, last_name, phone').in('id', userIds)
+    );
 
     const profilesMap = new Map((profiles || []).map((p) => [p.id, p]));
     return admins.map((a) => {
