@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import { useQueryClient } from '@tanstack/react-query';
+import { dmKeys } from './useDirectMessages';
+import { messageKeys } from './useMessages';
 import {
   registerForPushNotificationsAsync,
   savePushTokenToSupabase,
@@ -14,6 +17,7 @@ const log = logger.scope('useNotifications');
 
 export function useNotifications(userId?: string | null) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { language } = useI18n();
   const notificationListener = useRef<Notifications.EventSubscription | null>(null);
   const responseListener = useRef<Notifications.EventSubscription | null>(null);
@@ -66,6 +70,19 @@ export function useNotifications(userId?: string | null) {
     // Uygulama açıkken gelen bildirim
     notificationListener.current = Notifications.addNotificationReceivedListener((notification) => {
       log.debug('Foreground bildirim geldi:', notification.request.content.title);
+      // Bildirim geldiyse sunucuda yeni veri var demektir: realtime kaçırmış olsa bile ilgili
+      // sorguyu tazele. invalidate sadece ekranda açık sorguyu hemen çeker, diğerlerini bayat işaretler.
+      // (Oda mesajları için push gönderilmiyor; oda tarafı realtime + yeniden bağlanma telafisiyle çalışır.)
+      const data = (notification.request.content.data ?? {}) as Record<string, unknown>;
+      if (data.type === 'dm') {
+        const conversationId = data.conversationId ?? data.id;
+        if (conversationId) {
+          queryClient.invalidateQueries({ queryKey: dmKeys.messages(String(conversationId)) });
+        }
+        queryClient.invalidateQueries({ queryKey: [...dmKeys.all, 'conversations'] });
+      } else if (data.type === 'pin_expiry' && data.cityId != null) {
+        queryClient.invalidateQueries({ queryKey: messageKeys.pinned(Number(data.cityId)) });
+      }
     });
 
     // Kullanıcı bildirime tıkladığında
@@ -85,5 +102,5 @@ export function useNotifications(userId?: string | null) {
         responseListener.current.remove();
       }
     };
-  }, [router]);
+  }, [router, queryClient]);
 }
