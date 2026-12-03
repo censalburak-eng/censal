@@ -85,7 +85,8 @@
             "enableShrinkResourcesInReleaseBuilds": true
           }
         }
-      ]
+      ],
+      "./plugins/withGradleHeap"
     ],
     "experiments": {
       "typedRoutes": true,
