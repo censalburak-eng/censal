@@ -127,7 +127,7 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
   const [isPinnedListingsModalVisible, setIsPinnedListingsModalVisible] = useState(false);
   const [selectedPinnedListing, setSelectedPinnedListing] = useState<PinnedListing | null>(null);
   // Kaydırma: ilk açılışta alta git; yeni mesajda sadece kullanıcı zaten alttaysa ya da
-  // mesajı kendisi gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
+  // mesajı bu cihazdan az önce gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
   const {
     listRef: flatListRef,
     onScroll: handleListScroll,
@@ -140,7 +140,8 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
   } = useChatScroll<RoomMessage>({
     messages,
     getId: (m) => m.id,
-    isMine: (m) => !!user?.id && m.userId === user.id,
+    getCreatedAt: (m) => m.createdAt,
+    isPending: (m) => m.id.startsWith("temp_"),
     resetKey: roomId,
     onReachTop: loadMore,
     canLoadOlder: hasMore && !isLoadingMore,

@@ -6,6 +6,7 @@ import {
   NativeSyntheticEvent,
   Platform,
 } from 'react-native';
+import { toMicros } from '../lib/messageMerge';
 
 /** Alttan bu kadar pikselden yakınsa kullanıcı "en altta" sayılır. */
 const NEAR_BOTTOM_PX = 120;
@@ -17,8 +18,13 @@ const REACH_TOP_COOLDOWN_MS = 1500;
 type UseChatScrollOptions<T> = {
   messages: readonly T[];
   getId: (m: T) => string;
-  /** Mesajı bu cihazdaki kullanıcı mı gönderdi? (kendi mesajında her zaman alta kayılır) */
-  isMine: (m: T) => boolean;
+  getCreatedAt: (m: T) => string;
+  /**
+   * Mesaj bu cihazdan az önce gönderilmiş, henüz onaylanmamış (temp_/optimistic_) mı?
+   * Sadece bu durumda kullanıcı yukarıdaysa bile alta kayılır. Başka cihazdan gelen kendi
+   * mesajı ya da temp→gerçek id değişimi zorla kaydırmaz.
+   */
+  isPending: (m: T) => boolean;
   /** Oda/sohbet kimliği; değişince kaydırma durumu sıfırlanır. */
   resetKey: string | number;
   /** Üste yaklaşınca çağrılır (eski sayfa yükleme). */
@@ -29,15 +35,19 @@ type UseChatScrollOptions<T> = {
 /**
  * Sohbet listesi (normal, ters çevrilmemiş FlatList) için ortak kaydırma davranışı:
  * - İlk açılışta en alta gider.
- * - Yeni mesaj gelince SADECE kullanıcı zaten en alttaysa ya da mesajı kendisi gönderdiyse alta kayar.
- * - Kullanıcı yukarıdayken yeni mesaj gelirse `showJumpToLatest` true olur.
+ * - Yeni mesaj gelince SADECE kullanıcı zaten en alttaysa ya da mesajı bu cihazdan az önce
+ *   gönderdiyse alta kayar.
+ * - Kullanıcı yukarıdayken gördüğünden daha yeni bir mesaj gelirse `showJumpToLatest` true olur
+ *   (son mesajın silinmesi düğmeyi göstermez).
+ * - Liste boşalırsa (ör. önbellek sıfırlandı) ilk açılış davranışı yeniden uygulanır.
  * - Üste yaklaşınca eski sayfa ister (konum korunması `maintainVisibleContentPosition` ile).
  * - Tek klavye dinleyicisi: klavye açılınca sadece en alttaysa alta kayar.
  */
 export function useChatScroll<T>({
   messages,
   getId,
-  isMine,
+  getCreatedAt,
+  isPending,
   resetKey,
   onReachTop,
   canLoadOlder = false,
@@ -50,19 +60,22 @@ export function useChatScroll<T>({
   const lastReachTopAtRef = useRef(0);
 
   // Durum, oda/sohbet anahtarıyla etiketlenir; anahtar değişince efekt gerekmeden sıfırlanır.
+  // seenUntil: kullanıcının en altta iken gördüğü son mesajın zamanı (mikro saniye).
   const [scrollState, setScrollState] = useState<{
     key: string | number;
     nearBottom: boolean;
-    seenLastId: string | null;
-  }>({ key: resetKey, nearBottom: true, seenLastId: null });
+    seenUntil: number | null;
+  }>({ key: resetKey, nearBottom: true, seenUntil: null });
   const current =
-    scrollState.key === resetKey ? scrollState : { key: resetKey, nearBottom: true, seenLastId: null };
+    scrollState.key === resetKey ? scrollState : { key: resetKey, nearBottom: true, seenUntil: null };
 
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : undefined;
   const lastId = lastMessage ? getId(lastMessage) : null;
-  const lastIsMine = lastMessage ? isMine(lastMessage) : false;
+  const lastIsPending = lastMessage ? isPending(lastMessage) : false;
+  const lastAt = lastMessage ? toMicros(getCreatedAt(lastMessage)) : null;
 
-  const showJumpToLatest = !current.nearBottom && lastId !== null && lastId !== current.seenLastId;
+  const showJumpToLatest =
+    !current.nearBottom && lastAt !== null && current.seenUntil !== null && lastAt > current.seenUntil;
 
   // Oda/sohbet değişince ref'leri sıfırla (aşağıdaki kaydırma efektinden önce çalışmalı)
   useEffect(() => {
@@ -73,7 +86,14 @@ export function useChatScroll<T>({
 
   // İlk açılış ve yeni son mesaj
   useEffect(() => {
-    if (!lastId) return;
+    if (!lastId) {
+      // Liste boşaldı/sıfırlandı (ör. engel kaldırınca önbellek reset'i): veri geri gelince
+      // ilk açılıştaki gibi en alta gidilsin.
+      initialScrollDoneRef.current = false;
+      prevLastIdRef.current = null;
+      nearBottomRef.current = true;
+      return;
+    }
 
     if (!initialScrollDoneRef.current) {
       const t1 = setTimeout(() => {
@@ -94,13 +114,13 @@ export function useChatScroll<T>({
     if (prevLastIdRef.current === lastId) return;
     prevLastIdRef.current = lastId;
 
-    if (nearBottomRef.current || lastIsMine) {
+    if (nearBottomRef.current || lastIsPending) {
       const timer = setTimeout(() => {
         listRef.current?.scrollToEnd({ animated: true });
       }, 80);
       return () => clearTimeout(timer);
     }
-  }, [lastId, lastIsMine]);
+  }, [lastId, lastIsPending]);
 
   // Klavye açılınca, kullanıcı en alttaysa son mesajlar klavyenin altında kalmasın
   useEffect(() => {
@@ -121,12 +141,14 @@ export function useChatScroll<T>({
     nearBottomRef.current = nearBottom;
 
     setScrollState((prev) => {
-      const base = prev.key === resetKey ? prev : { key: resetKey, nearBottom: true, seenLastId: null };
-      const seenLastId = nearBottom ? lastId : base.seenLastId;
-      if (prev.key === resetKey && base.nearBottom === nearBottom && base.seenLastId === seenLastId) {
+      const base = prev.key === resetKey ? prev : { key: resetKey, nearBottom: true, seenUntil: null };
+      // Altta iken görülen en yeni zamanı ileri taşı (son mesaj silinse bile geri gitmez)
+      const seenUntil =
+        nearBottom && lastAt !== null ? Math.max(lastAt, base.seenUntil ?? lastAt) : base.seenUntil;
+      if (prev.key === resetKey && base.nearBottom === nearBottom && base.seenUntil === seenUntil) {
         return prev;
       }
-      return { key: resetKey, nearBottom, seenLastId };
+      return { key: resetKey, nearBottom, seenUntil };
     });
 
     if (

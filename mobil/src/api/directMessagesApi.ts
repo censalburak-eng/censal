@@ -317,7 +317,9 @@ export const fetchDirectMessages = async (
   conversationId: string,
   currentUserId?: string,
   limit = 50,
-  beforeCreatedAt?: string
+  beforeCreatedAt?: string,
+  /** true: beforeCreatedAt'e eşit zamanlı mesajlar da gelir (sayfa sınırındaki kardeşler atlanmasın). */
+  includeBoundary = false
 ): Promise<readonly DirectMessage[]> => {
   log.debug(`fetchDirectMessages conversationId=${conversationId} limit=${limit} before=${beforeCreatedAt}`);
 
@@ -347,7 +349,9 @@ export const fetchDirectMessages = async (
   }
 
   if (beforeCreatedAt) {
-    query = query.lt('created_at', beforeCreatedAt);
+    query = includeBoundary
+      ? query.lte('created_at', beforeCreatedAt)
+      : query.lt('created_at', beforeCreatedAt);
   }
 
   const { data, error } = await query;

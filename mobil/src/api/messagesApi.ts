@@ -11,7 +11,9 @@ const deletedReplyIdsCache = new Set<string>();
 export const fetchRoomMessages = async (
   roomId: number,
   limit = 50,
-  beforeCreatedAt?: string
+  beforeCreatedAt?: string,
+  /** true: beforeCreatedAt'e eşit zamanlı mesajlar da gelir (sayfa sınırındaki kardeşler atlanmasın). */
+  includeBoundary = false
 ): Promise<readonly RoomMessage[]> => {
   log.debug(`roomId=${roomId} limit=${limit} before=${beforeCreatedAt} fetching...`);
 
@@ -44,7 +46,9 @@ export const fetchRoomMessages = async (
     .limit(limit);
 
   if (beforeCreatedAt) {
-    query = query.lt('created_at', beforeCreatedAt);
+    query = includeBoundary
+      ? query.lte('created_at', beforeCreatedAt)
+      : query.lt('created_at', beforeCreatedAt);
   }
 
   const { data, error } = await query;

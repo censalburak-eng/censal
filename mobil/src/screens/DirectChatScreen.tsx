@@ -100,7 +100,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
   const [replyingTo, setReplyingTo] = useState<ChatReplyTarget | null>(null);
 
   // Kaydırma: ilk açılışta alta git; yeni mesajda sadece kullanıcı zaten alttaysa ya da
-  // mesajı kendisi gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
+  // mesajı bu cihazdan az önce gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
   const {
     listRef: flatListRef,
     onScroll: handleListScroll,
@@ -112,7 +112,8 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
   } = useChatScroll<DirectMessage>({
     messages,
     getId: (m) => m.id,
-    isMine: (m) => !!user?.id && m.sender_id === user.id,
+    getCreatedAt: (m) => m.created_at,
+    isPending: (m) => m.id.startsWith('optimistic_'),
     resetKey: conversationId,
     onReachTop: loadMore,
     canLoadOlder: hasMore && !isLoadingMore,

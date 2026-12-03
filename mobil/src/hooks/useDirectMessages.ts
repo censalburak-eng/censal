@@ -44,6 +44,10 @@ const isOptimisticDm = (m: DirectMessage) => m.id.startsWith('optimistic_');
 
 const dmTracker = (conversationId: string) => getSyncTracker(`dm:${conversationId}`);
 
+/** Önbellekteki en eski sunucu mesajının id'si (liste createdAt'e göre artan sıralı). */
+const oldestServerDmId = (list: readonly DirectMessage[] | undefined): string | null =>
+  list?.find((m) => !isOptimisticDm(m))?.id ?? null;
+
 const dmSnippet = (m: DirectMessage) => {
   if (m.type === 'image') return '📷 Fotoğraf';
   if (m.type === 'audio') return '🎤 Ses';
@@ -205,26 +209,22 @@ export const useStartConversation = () => {
 // 3. DOĞRUDAN MESAJLAR & REALTIME
 export const useDirectMessages = (conversationId: string, currentUserId?: string) => {
   const queryClient = useQueryClient();
-  // hasMore sohbet bazında tutulur; sohbet değişince efekt gerekmeden varsayılana (true) döner
-  const [hasMoreState, setHasMoreState] = useState<{ conversationId: string; value: boolean }>({
-    conversationId,
-    value: true,
-  });
-  const hasMore = hasMoreState.conversationId === conversationId ? hasMoreState.value : true;
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const loadingMoreRef = useRef(false);
+  // "Sohbetin başına ulaşıldı" bilgisi o andaki en eski mesaj id'siyle saklanır; sohbet değişir,
+  // önbellek sıfırlanır ya da en eski mesaj değişirse kendiliğinden geçersizleşir (efekt gerekmez).
+  const [reachedStart, setReachedStart] = useState<{ conversationId: string; oldestId: string | null } | null>(null);
+  // Yükleme durumu da sohbete bağlı: başka sohbetin süren isteği bu sohbeti kilitlemez.
+  const [loadingMoreFor, setLoadingMoreFor] = useState<string | null>(null);
+  const isLoadingMore = loadingMoreFor === conversationId;
+  const loadingMoreRef = useRef<string | null>(null);
 
   const query = useQuery({
     queryKey: dmKeys.messages(conversationId),
     queryFn: async () => {
       const startedAt = Date.now();
       const fresh = await fetchDirectMessages(conversationId, currentUserId, DM_PAGE_SIZE);
-      if (fresh.length < DM_PAGE_SIZE) {
-        setHasMoreState({ conversationId, value: false });
-      }
       const tracker = dmTracker(conversationId);
       // Yüklenmiş eski sayfalar, bekleyen gönderimler ve istek sürerken gelenler korunur
-      return mergeLatestPage(
+      const merged = mergeLatestPage(
         queryClient.getQueryData<DirectMessage[]>(dmKeys.messages(conversationId)),
         fresh,
         {
@@ -234,36 +234,51 @@ export const useDirectMessages = (conversationId: string, currentUserId?: string
           isExcluded: (id) => tracker.isDeleted(id),
         }
       );
+      if (fresh.length < DM_PAGE_SIZE) {
+        setReachedStart({ conversationId, oldestId: oldestServerDmId(merged) });
+      }
+      return merged;
     },
     enabled: !!conversationId,
     staleTime: 30_000,
     refetchInterval: DM_REFETCH_INTERVAL,
   });
 
+  const hasMore = !(
+    reachedStart &&
+    reachedStart.conversationId === conversationId &&
+    reachedStart.oldestId === oldestServerDmId(query.data)
+  );
+
   const loadMore = useCallback(async () => {
-    if (loadingMoreRef.current || !hasMore || !conversationId) return;
-    const current = queryClient.getQueryData<DirectMessage[]>(dmKeys.messages(conversationId)) ?? [];
+    if (loadingMoreRef.current === conversationId || !hasMore || !conversationId) return;
+    const key = dmKeys.messages(conversationId);
+    const current = queryClient.getQueryData<DirectMessage[]>(key) ?? [];
     const oldest = current.find((m) => !isOptimisticDm(m));
     if (!oldest?.created_at) return;
 
-    loadingMoreRef.current = true;
-    setIsLoadingMore(true);
+    loadingMoreRef.current = conversationId;
+    setLoadingMoreFor(conversationId);
     try {
-      const older = await fetchDirectMessages(conversationId, currentUserId, DM_PAGE_SIZE, oldest.created_at);
-      if (older.length < DM_PAGE_SIZE) {
-        setHasMoreState({ conversationId, value: false });
+      // Sınır dahil istenir: en eskiyle aynı zamanlı kardeşler atlanmasın (tekrarlar birleştirmede atılır)
+      let older = await fetchDirectMessages(conversationId, currentUserId, DM_PAGE_SIZE, oldest.created_at, true);
+      const knownIds = new Set(current.map((m) => m.id));
+      if (older.length >= DM_PAGE_SIZE && older.every((m) => knownIds.has(m.id))) {
+        // Çok nadir: sayfa boyutu kadar mesaj aynı zamanlı. Takılmamak için sınırı hariç tut.
+        older = await fetchDirectMessages(conversationId, currentUserId, DM_PAGE_SIZE, oldest.created_at);
       }
-      if (older.length > 0) {
-        const tracker = dmTracker(conversationId);
-        queryClient.setQueryData<DirectMessage[]>(dmKeys.messages(conversationId), (old) =>
-          mergeOlderPage(old, older, { ...dmAccessors, isExcluded: (id) => tracker.isDeleted(id) })
-        );
+      const tracker = dmTracker(conversationId);
+      const next = queryClient.setQueryData<DirectMessage[]>(key, (old) =>
+        old ? mergeOlderPage(old, older, { ...dmAccessors, isExcluded: (id) => tracker.isDeleted(id) }) : old
+      );
+      if (older.length < DM_PAGE_SIZE) {
+        setReachedStart({ conversationId, oldestId: oldestServerDmId(next) });
       }
     } catch (err) {
       log.warn(`[loadMore] Eski DM'ler yüklenemedi, conversationId=${conversationId}:`, err);
     } finally {
-      loadingMoreRef.current = false;
-      setIsLoadingMore(false);
+      if (loadingMoreRef.current === conversationId) loadingMoreRef.current = null;
+      setLoadingMoreFor((cur) => (cur === conversationId ? null : cur));
     }
   }, [conversationId, currentUserId, queryClient, hasMore]);
 
@@ -288,21 +303,30 @@ export const useDirectMessages = (conversationId: string, currentUserId?: string
     const tracker = dmTracker(conversationId);
     let disposed = false;
 
-    // Kopma, yeniden bağlanma ve öne gelme olaylarını tek bir yenilemede birleştir
+    // Kopma, yeniden bağlanma ve öne gelme olaylarını tek bir yenilemede birleştir.
+    // İlk abonelikte süren ilk yükleme iptal edilmez (cancelRefetch: false); kopma/öne gelme
+    // sonrasında ise eski anlık görüntüyle süren istek iptal edilip baştan alınır.
     let resyncTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleResync = (reason: string) => {
+    let resyncCancelsInflight = false;
+    let hasSubscribedOnce = false;
+    const scheduleResync = (reason: string, cancelInflight: boolean) => {
       if (disposed) return;
+      resyncCancelsInflight = resyncCancelsInflight || cancelInflight;
       if (resyncTimer) clearTimeout(resyncTimer);
       resyncTimer = setTimeout(() => {
+        const cancelRefetch = resyncCancelsInflight;
         resyncTimer = null;
+        resyncCancelsInflight = false;
         if (disposed) return;
-        log.debug(`[Resync] conversationId=${conversationId} sebep=${reason}`);
-        queryClient.invalidateQueries({ queryKey: key });
+        log.debug(`[Resync] conversationId=${conversationId} sebep=${reason} cancelRefetch=${cancelRefetch}`);
+        queryClient.invalidateQueries({ queryKey: key }, { cancelRefetch });
       }, 300);
     };
 
     /** Mesaj önbellekteyse çıkarır; çıkardıysa true döner. */
     const removeMessage = (id: string): boolean => {
+      // Süren bir yenileme silinen mesajı geri getirmesin
+      tracker.markDeleted(id);
       let removed = false;
       queryClient.setQueryData<DirectMessage[]>(key, (old) => {
         if (!old || !old.some((m) => m.id === id)) return old;
@@ -328,7 +352,13 @@ export const useDirectMessages = (conversationId: string, currentUserId?: string
           if (newDm.is_deleted) return;
           tracker.markArrived(newDm.id);
 
-          queryClient.setQueryData<DirectMessage[]>(key, (old = []) => {
+          // İlk yükleme hata verdiyse mesajla yeni liste kurma (ErrorView kaybolmasın);
+          // yükleme sürerken eklenir, birleştirme onu korur.
+          const insertIntoEmpty = queryClient.getQueryState(key)?.status !== 'error';
+
+          queryClient.setQueryData<DirectMessage[]>(key, (existing) => {
+            if (!existing && !insertIntoEmpty) return existing;
+            const old = existing ?? [];
             if (old.some((m) => m.id === newDm.id)) return old;
 
             // Reply parent'ı mevcut mesaj listesinden anında çöz (sıfır gecikme)
@@ -416,14 +446,15 @@ export const useDirectMessages = (conversationId: string, currentUserId?: string
         if (err) log.error('[Realtime] DM abone HATASI:', err.message);
         if (status === 'SUBSCRIBED') {
           // İlk abonelikte ve her yeniden bağlanmada aradaki boşluğu kapat
-          scheduleResync('subscribed');
+          scheduleResync(hasSubscribedOnce ? 'resubscribed' : 'subscribed', hasSubscribedOnce);
+          hasSubscribedOnce = true;
         }
       });
 
     // Uygulama öne gelince kaçırılmış mesajları çek (global refetchOnWindowFocus kapalı)
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        scheduleResync('app-active');
+        scheduleResync('app-active', true);
       }
     });
 
