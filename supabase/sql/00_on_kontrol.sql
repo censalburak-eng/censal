@@ -115,7 +115,7 @@ SELECT bolum, nesne, deger, beklenen FROM (
   -- D. Tablo/view yetkileri (ACL) -----------------------------------------
   UNION ALL
   SELECT 'D tablo yetki', c.oid::regclass::text,
-         coalesce(c.relacl::text, '(varsayılan)') || ' | relkind=' || c.relkind
+         coalesce(c.relacl::text, '(varsayılan)') || ' | relkind=' || c.relkind::text
            || ' | secenek=' || coalesce(array_to_string(c.reloptions, ','), '-'),
          CASE WHEN c.relname = 'profiles' THEN 'anon=...r... ve authenticated=...r... (tablo düzeyinde SELECT) olmalı; PUBLIC SELECT olmamalı' ELSE '' END
   FROM pg_class c
@@ -239,7 +239,7 @@ SELECT bolum, nesne, deger, beklenen FROM (
   -- L. Kısıtlar -------------------------------------------------------------
   UNION ALL
   SELECT 'L kisit', con.conrelid::regclass::text || '.' || con.conname,
-         con.contype || ' | ' || pg_get_constraintdef(con.oid),
+         con.contype::text || ' | ' || pg_get_constraintdef(con.oid),
          CASE WHEN con.contype = 'c' THEN 'body/media_key/lat/lng/caption/duration_sec/phone üzerinde boşluk/NULL yasaklayan CHECK var mı?' ELSE '' END
   FROM pg_constraint con
   WHERE con.conrelid IN ('public.profiles'::regclass, 'public.messages'::regclass, 'public.direct_messages'::regclass)
@@ -247,7 +247,7 @@ SELECT bolum, nesne, deger, beklenen FROM (
   -- M. Realtime yayını --------------------------------------------------
   UNION ALL
   SELECT 'M realtime', pt.schemaname || '.' || pt.tablename,
-         'replica_identity=' || c.relreplident,
+         'replica_identity=' || c.relreplident::text,
          'messages ve direct_messages yayında olmalı. 02a öncesi f (FULL) beklenir, 02a sonrası d (DEFAULT)'
   FROM pg_publication_tables pt
   JOIN pg_namespace n ON n.nspname = pt.schemaname
@@ -284,7 +284,7 @@ SELECT bolum, nesne, deger, beklenen FROM (
   -- P2. REPLICA IDENTITY ve birincil anahtar (yayında olmasa da) ----------
   UNION ALL
   SELECT 'P2 replica identity', c.oid::regclass::text,
-         'relreplident=' || c.relreplident
+         'relreplident=' || c.relreplident::text
            || ' | birincil_anahtar=' || EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'p'),
          '02a öncesi f, sonrası d. birincil_anahtar=true olmalı (yoksa 02a durur)'
   FROM pg_class c
