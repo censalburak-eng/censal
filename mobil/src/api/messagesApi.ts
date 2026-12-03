@@ -82,7 +82,10 @@ export const fetchRoomMessages = async (
             last_name
           )
         `)
-        .in('id', missingReplyIds);
+        .in('id', missingReplyIds)
+        // Silinmiş mesajlar RLS'de görünür olabilir (içerikleri boş); bulunamamış sayılıp
+        // "Bu mesaj silinmiş" önizlemesine düşsünler
+        .eq('is_deleted', false);
 
       const foundIds = new Set<string>();
       if (missingParents) {
@@ -180,7 +183,8 @@ export const fetchPinnedListings = async (
         caption,
         lat,
         lng,
-        duration_sec
+        duration_sec,
+        is_deleted
       ),
       profiles:user_id (
         first_name,
@@ -203,7 +207,9 @@ export const fetchPinnedListings = async (
     return [];
   }
 
-  return data.map((item: any) => {
+  return data.map((rawItem: any) => {
+    // Silinmiş mesaj artık RLS'de görünür olabilir (içeriği boş); eskisi gibi mesaj yokmuş gibi davran
+    const item = rawItem.messages?.is_deleted ? { ...rawItem, messages: null } : rawItem;
     const profile = item.profiles ?? item.public_profiles;
     const userName = profile
       ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || 'İlan Sahibi'

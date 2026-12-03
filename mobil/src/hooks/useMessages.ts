@@ -299,6 +299,7 @@ export const useRoomMessages = (roomId: number) => {
                   .from('messages')
                   .select('id, body, type, user_id, profiles:user_id(first_name, last_name)')
                   .eq('id', newMsg.reply_to)
+                  .eq('is_deleted', false)
                   .maybeSingle();
                 if (!parentRow || disposed) return;
                 const pProf = (parentRow as any).profiles;
