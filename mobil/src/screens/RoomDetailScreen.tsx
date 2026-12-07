@@ -133,6 +133,7 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
     onScroll: handleListScroll,
     onContentSizeChange: handleListContentSizeChange,
     onLayout: handleListLayout,
+    onScrollBeginDrag: handleListScrollBeginDrag,
     onScrollToIndexFailed: handleScrollToIndexFailed,
     showJumpToLatest,
     jumpToLatest,
@@ -756,7 +757,7 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
               data={messages}
               keyExtractor={keyExtractor}
               renderItem={renderMessageItem}
-              initialNumToRender={30}
+              initialNumToRender={50}
               windowSize={7}
               maxToRenderPerBatch={20}
               removeClippedSubviews={false}
@@ -765,6 +766,7 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
               // Üste eski sayfa eklenince görünen mesaj yerinde kalsın
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               onScroll={handleListScroll}
+              onScrollBeginDrag={handleListScrollBeginDrag}
               scrollEventThrottle={50}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               onContentSizeChange={handleListContentSizeChange}

@@ -58,6 +58,12 @@ export function useChatScroll<T>({
   const nearBottomRef = useRef(true);
   const scrollToIndexAttemptsRef = useRef(0);
   const lastReachTopAtRef = useRef(0);
+  // Kullanıcı listeyi parmağıyla en az bir kez kaydırdı mı? Bundan önce liste "alta yapışık" kalır
+  // ve eski sayfa istenmez: açılışta satır yükseklikleri/görseller sonradan ölçülüp liste uzadıkça
+  // tekrar alta gidilir, yarıda kalıp üste yakın sanılarak eski sayfa yüklenmez.
+  const userDraggedRef = useRef(false);
+  // İçerik büyüyünce (yeni ölçülen satır, yüklenen görsel) alta yapışılsın mı?
+  const stickToBottomRef = useRef(true);
 
   // Durum, oda/sohbet anahtarıyla etiketlenir; anahtar değişince efekt gerekmeden sıfırlanır.
   // seenUntil: kullanıcının en altta iken gördüğü son mesajın zamanı (mikro saniye).
@@ -82,6 +88,8 @@ export function useChatScroll<T>({
     initialScrollDoneRef.current = false;
     prevLastIdRef.current = null;
     nearBottomRef.current = true;
+    userDraggedRef.current = false;
+    stickToBottomRef.current = true;
   }, [resetKey]);
 
   // İlk açılış ve yeni son mesaj
@@ -92,6 +100,8 @@ export function useChatScroll<T>({
       initialScrollDoneRef.current = false;
       prevLastIdRef.current = null;
       nearBottomRef.current = true;
+      userDraggedRef.current = false;
+      stickToBottomRef.current = true;
       return;
     }
 
@@ -139,6 +149,9 @@ export function useChatScroll<T>({
     const distanceFromBottom = contentSize.height - layoutMeasurement.height - contentOffset.y;
     const nearBottom = distanceFromBottom < NEAR_BOTTOM_PX;
     nearBottomRef.current = nearBottom;
+    // Kullanıcı kaydırmaya başladıktan sonra: altta ise yapışık kal, yukarı çıktıysa bırak.
+    // Ondan önce programatik kaydırmanın ara konumları yapışıklığı bozmaz.
+    if (userDraggedRef.current) stickToBottomRef.current = nearBottom;
 
     setScrollState((prev) => {
       const base = prev.key === resetKey ? prev : { key: resetKey, nearBottom: true, seenUntil: null };
@@ -155,6 +168,7 @@ export function useChatScroll<T>({
       onReachTop &&
       canLoadOlder &&
       initialScrollDoneRef.current &&
+      userDraggedRef.current &&
       contentOffset.y < NEAR_TOP_PX &&
       contentSize.height > layoutMeasurement.height
     ) {
@@ -167,16 +181,24 @@ export function useChatScroll<T>({
   };
 
   const onContentSizeChange = () => {
-    if (!initialScrollDoneRef.current && messages.length > 0) {
+    if (messages.length > 0 && (!initialScrollDoneRef.current || stickToBottomRef.current)) {
       listRef.current?.scrollToEnd({ animated: false });
     }
   };
 
+  const onScrollBeginDrag = () => {
+    userDraggedRef.current = true;
+  };
+
   const jumpToLatest = useCallback(() => {
+    stickToBottomRef.current = true;
     listRef.current?.scrollToEnd({ animated: true });
   }, []);
 
   const scrollToIndex = useCallback((index: number) => {
+    // Alıntıya/eski mesaja atlarken alta geri çekilmesin
+    stickToBottomRef.current = false;
+    userDraggedRef.current = true;
     scrollToIndexAttemptsRef.current = 0;
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 });
   }, []);
@@ -197,6 +219,7 @@ export function useChatScroll<T>({
     onScroll,
     onContentSizeChange,
     onLayout: onContentSizeChange,
+    onScrollBeginDrag,
     onScrollToIndexFailed,
     showJumpToLatest,
     jumpToLatest,

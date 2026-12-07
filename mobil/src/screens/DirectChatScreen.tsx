@@ -106,6 +106,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
     onScroll: handleListScroll,
     onContentSizeChange: handleListContentSizeChange,
     onLayout: handleListLayout,
+    onScrollBeginDrag: handleListScrollBeginDrag,
     onScrollToIndexFailed: handleScrollToIndexFailed,
     showJumpToLatest,
     jumpToLatest,
@@ -586,7 +587,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
               data={Array.isArray(messages) ? messages : []}
               keyExtractor={keyExtractor}
               renderItem={renderMessageItem}
-              initialNumToRender={10}
+              initialNumToRender={30}
               windowSize={7}
               maxToRenderPerBatch={10}
               // Android'de kaydırırken titreme adayıydı; oda ekranıyla aynı şekilde kapalı
@@ -596,6 +597,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
               // Üste eski sayfa eklenince görünen mesaj yerinde kalsın
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               onScroll={handleListScroll}
+              onScrollBeginDrag={handleListScrollBeginDrag}
               scrollEventThrottle={50}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               onContentSizeChange={handleListContentSizeChange}
