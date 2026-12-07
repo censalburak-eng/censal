@@ -102,13 +102,10 @@ export const RoomsScreen: React.FC = () => {
     [handleRoomPress, canAccessRooms, roomCounts]
   );
 
-  const getItemLayout = useCallback(
-    (_: unknown, index: number) => {
-      const length = tokens.verticalScale(58);
-      return { length, offset: length * index, index };
-    },
-    []
-  );
+  // Not: getItemLayout bilerek yok. Eskiden satır yüksekliği sabit verticalScale(58) varsayılıyordu;
+  // gerçek RoomCard yüksekliği (padding + iki satır metin + 1px çizgi) bundan büyük olduğu için
+  // üstteki satırlar sanallaştırmayla kaldırılınca liste kayıyor, çizgiler "oynuyordu" (~20. şehirden sonra).
+  // 81 hafif satır için ölçülen gerçek yükseklikler yeterince hızlı.
 
   const renderContent = () => {
     if (isInitialLoading) {
@@ -136,14 +133,13 @@ export const RoomsScreen: React.FC = () => {
         data={filteredRooms}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
-        getItemLayout={getItemLayout}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: tokens.spacing.base, backgroundColor: colors.surface }}
         showsVerticalScrollIndicator={false}
-        initialNumToRender={15}
-        maxToRenderPerBatch={15}
-        windowSize={5}
-        removeClippedSubviews={true}
+        initialNumToRender={20}
+        maxToRenderPerBatch={20}
+        windowSize={11}
+        removeClippedSubviews={false}
       />
     );
   };
