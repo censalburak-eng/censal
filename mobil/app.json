@@ -86,7 +86,8 @@
           }
         }
       ],
-      "./plugins/withGradleHeap"
+      "./plugins/withGradleHeap",
+      "./plugins/withNotificationIntentFix"
     ],
     "experiments": {
       "typedRoutes": true,
