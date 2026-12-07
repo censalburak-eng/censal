@@ -19,6 +19,7 @@ const titles: Record<AdminTab, string> = {
 
 import { Button } from "@/components/ui/button"
 import { LogOut } from "lucide-react"
+import { ChangePasswordDialog } from "@/components/change-password-dialog"
 
 export function SiteHeader({ activeTab: propActiveTab }: { activeTab?: AdminTab }) {
   let activeTab: AdminTab = propActiveTab || "overview"
@@ -38,6 +39,7 @@ export function SiteHeader({ activeTab: propActiveTab }: { activeTab?: AdminTab 
         </div>
 
         <div className="flex items-center gap-3">
+          <ChangePasswordDialog />
 
           <Button
             variant="ghost"
