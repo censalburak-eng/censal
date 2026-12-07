@@ -2,7 +2,7 @@
 
 import React, { useState } from "react"
 import { toast } from "sonner"
-import { KeyRound, Loader2, ShieldAlert } from "lucide-react"
+import { Loader2, ShieldAlert } from "lucide-react"
 import { createClient } from "@/lib/client"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,8 +21,13 @@ const MIN_LENGTH = 8
 // Giriş yapmış yöneticinin kendi şifresini değiştirmesi.
 // Şifre Supabase Auth'ta (auth.users, hash'li) tutulur; tablo/SQL değişikliği gerekmez.
 // Önce mevcut şifre doğrulanır, sonra updateUser ile yeni şifre yazılır.
-export function ChangePasswordDialog() {
-  const [open, setOpen] = useState(false)
+export function ChangePasswordDialog({
+  open,
+  onOpenChange: setOpen,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const [current, setCurrent] = useState("")
   const [next, setNext] = useState("")
   const [confirm, setConfirm] = useState("")
@@ -116,18 +121,7 @@ export function ChangePasswordDialog() {
   }
 
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setOpen(true)}
-        className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5"
-      >
-        <KeyRound className="h-3.5 w-3.5" />
-        Şifre Değiştir
-      </Button>
-
-      <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleSubmit} className="grid gap-4">
             <DialogHeader>
@@ -212,6 +206,5 @@ export function ChangePasswordDialog() {
           </form>
         </DialogContent>
       </Dialog>
-    </>
   )
 }

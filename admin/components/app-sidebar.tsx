@@ -6,11 +6,16 @@ import { NavMain } from "@/components/nav-main"
 import {
   Sidebar,
   SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarSeparator,
+  useSidebar,
 } from "@/components/ui/sidebar"
+import { ChangePasswordDialog } from "@/components/change-password-dialog"
 import {
   LayoutDashboardIcon,
   SlidersHorizontalIcon,
@@ -21,6 +26,7 @@ import {
   Building2Icon,
   HistoryIcon,
   TagIcon,
+  KeyRoundIcon,
 } from "lucide-react"
 import { useAdminTab } from "@/context/AdminTabContext"
 
@@ -41,6 +47,9 @@ export function AppSidebar({ activeTab: propActiveTab, ...props }: AppSidebarPro
   } catch {
     // Context dışındaysa fallback
   }
+
+  const { setOpenMobile } = useSidebar()
+  const [passwordOpen, setPasswordOpen] = React.useState(false)
 
   const navItems = [
     {
@@ -130,7 +139,29 @@ export function AppSidebar({ activeTab: propActiveTab, ...props }: AppSidebarPro
 
       <SidebarContent className="pt-2">
         <NavMain items={navItems} />
+
+        <SidebarSeparator />
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  tooltip="Şifre Değiştir"
+                  onClick={() => {
+                    setOpenMobile(false)
+                    setPasswordOpen(true)
+                  }}
+                >
+                  <KeyRoundIcon className="size-4" />
+                  <span>Şifre Değiştir</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
+
+      <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
     </Sidebar>
   )
 }

@@ -19,7 +19,6 @@ const titles: Record<AdminTab, string> = {
 
 import { Button } from "@/components/ui/button"
 import { LogOut } from "lucide-react"
-import { ChangePasswordDialog } from "@/components/change-password-dialog"
 
 export function SiteHeader({ activeTab: propActiveTab }: { activeTab?: AdminTab }) {
   let activeTab: AdminTab = propActiveTab || "overview"
@@ -32,14 +31,13 @@ export function SiteHeader({ activeTab: propActiveTab }: { activeTab?: AdminTab 
   return (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height) px-4 lg:px-6">
       <div className="flex w-full items-center justify-between">
-        <div className="flex items-center gap-2">
-          <SidebarTrigger className="-ml-1" />
+        <div className="flex min-w-0 items-center gap-2">
+          <SidebarTrigger className="-ml-1 shrink-0" />
           <Separator orientation="vertical" className="mx-2 h-4" />
-          <h1 className="text-base font-semibold">{titles[activeTab] || "Yönetim Paneli"}</h1>
+          <h1 className="truncate text-base font-semibold">{titles[activeTab] || "Yönetim Paneli"}</h1>
         </div>
 
         <div className="flex items-center gap-3">
-          <ChangePasswordDialog />
 
           <Button
             variant="ghost"
