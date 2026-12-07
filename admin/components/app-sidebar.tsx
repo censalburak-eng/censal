@@ -111,6 +111,7 @@ export function AppSidebar({ activeTab: propActiveTab, ...props }: AppSidebarPro
   ]
 
   return (
+    <>
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
         <SidebarMenu>
@@ -160,8 +161,10 @@ export function AppSidebar({ activeTab: propActiveTab, ...props }: AppSidebarPro
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
-      <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
     </Sidebar>
+
+    {/* Sidebar'ın dışında: mobilde menü (Sheet) kapanınca pencere de kapanmasın */}
+    <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
+    </>
   )
 }
