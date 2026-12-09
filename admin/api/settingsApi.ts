@@ -13,7 +13,53 @@ export type AppSettings = {
 
 export type { CityQuota };
 
+/** Uygulamadaki görünüm ayarları: çevrim içi sayısı aç/kapa + kapalıyken yazan metin */
+export type DisplaySettings = {
+  show_online_count: boolean;
+  online_hidden_text: string;
+};
+
 export const settingsApi = {
+  // Bilerek ayrı sorgu: bu sütunlarda sorun olursa ana ayarlar (ücretsiz mod) etkilenmesin.
+  async getDisplaySettings(): Promise<DisplaySettings> {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('show_online_count, online_hidden_text')
+      .eq('id', 1)
+      .single();
+
+    if (error) throw error;
+    const row = data as Partial<DisplaySettings>;
+    return {
+      show_online_count: row.show_online_count !== false,
+      online_hidden_text: row.online_hidden_text ?? '',
+    };
+  },
+
+  async updateDisplaySettings(settings: Partial<DisplaySettings>): Promise<DisplaySettings> {
+    const supabase = createClient();
+    const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (typeof settings.show_online_count === 'boolean') payload.show_online_count = settings.show_online_count;
+    if (typeof settings.online_hidden_text === 'string') {
+      payload.online_hidden_text = settings.online_hidden_text.trim().slice(0, 40);
+    }
+
+    const { data, error } = await supabase
+      .from('app_settings')
+      .update(payload)
+      .eq('id', 1)
+      .select('show_online_count, online_hidden_text')
+      .single();
+
+    if (error) throw error;
+    const row = data as Partial<DisplaySettings>;
+    return {
+      show_online_count: row.show_online_count !== false,
+      online_hidden_text: row.online_hidden_text ?? '',
+    };
+  },
+
   async getSettings(): Promise<AppSettings> {
     const supabase = createClient();
     const { data, error } = await supabase

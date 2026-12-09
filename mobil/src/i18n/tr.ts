@@ -24,6 +24,7 @@ export const tr: TranslationStructure = {
     viewPlans: 'Planları Gör',
     onlineUsers: (count: number) => `${count} kişi çevrim içi`,
     noOnlineUsers: '0 çevrim içi',
+    onlineHiddenDefault: 'Sohbet ve ilan odası',
   },
   auth: {
     appName: 'Censal',

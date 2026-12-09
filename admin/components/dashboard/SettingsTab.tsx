@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useAdminTab } from "@/context/AdminTabContext";
 import type { AdminTab } from "@/components/app-sidebar";
+import { OnlineDisplayCard } from "./OnlineDisplayCard";
 
 export function SettingsTab() {
   const { settings, isLoading, isError, updateSettings, isUpdating } = useAppSettings();
@@ -123,7 +124,10 @@ export function SettingsTab() {
           </CardContent>
         </Card>
 
-        {/* 2. Google Play Fiyatları Yönlendirme Kartı */}
+        {/* 2. Çevrim İçi Göstergesi (aç/kapa + yerine yazan metin) */}
+        <OnlineDisplayCard />
+
+        {/* 3. Google Play Fiyatları Yönlendirme Kartı */}
         <Card className="border transition-all duration-200">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">

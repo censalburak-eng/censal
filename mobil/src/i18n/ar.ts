@@ -24,6 +24,7 @@ export const ar: TranslationStructure = {
     viewPlans: 'عرض الخطط',
     onlineUsers: (count: number) => `${count} متصل الآن`,
     noOnlineUsers: '0 متصل',
+    onlineHiddenDefault: 'غرفة دردشة وإعلانات',
   },
   auth: {
     appName: 'Censal',

@@ -24,6 +24,7 @@ export const en: TranslationStructure = {
     viewPlans: 'View Plans',
     onlineUsers: (count: number) => `${count} online`,
     noOnlineUsers: '0 online',
+    onlineHiddenDefault: 'Chat & listings room',
   },
   auth: {
     appName: 'Censal',

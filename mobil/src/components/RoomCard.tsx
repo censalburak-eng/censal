@@ -12,9 +12,19 @@ type RoomCardProps = {
   onPress: (room: CityRoom) => void;
   isLocked?: boolean;
   onlineCount?: number;
+  /** Panelden çevrim içi kapatıldıysa false: sayı ve nokta yerine hiddenText yazılır */
+  showOnline?: boolean;
+  hiddenText?: string;
 };
 
-const RoomCardComponent: React.FC<RoomCardProps> = ({ room, onPress, isLocked = false, onlineCount = 0 }) => {
+const RoomCardComponent: React.FC<RoomCardProps> = ({
+  room,
+  onPress,
+  isLocked = false,
+  onlineCount = 0,
+  showOnline = true,
+  hiddenText = '',
+}) => {
   const { colors, isDark } = useTheme();
   const { t } = useI18n();
 
@@ -71,7 +81,20 @@ const RoomCardComponent: React.FC<RoomCardProps> = ({ room, onPress, isLocked = 
             </Text>
           </View>
 
-          {/* Çevrim içi sayısı */}
+          {/* Çevrim içi sayısı. Panelden kapalıysa ya da odada kimse yoksa ("0 çevrim içi" yazmasın)
+              yerine sabit metin ("Sohbet ve ilan odası", panelden değişir) */}
+          {!showOnline || onlineCount <= 0 ? (
+            <Text
+              style={{
+                fontSize: tokens.moderateScale(tokens.typography.fontSize.caption),
+                color: colors.muted,
+                marginTop: 2,
+              }}
+              numberOfLines={1}
+            >
+              {hiddenText}
+            </Text>
+          ) : (
           <View
             style={{
               flexDirection: 'row',
@@ -99,6 +122,7 @@ const RoomCardComponent: React.FC<RoomCardProps> = ({ room, onPress, isLocked = 
               {onlineCount > 0 ? t.rooms.onlineUsers(onlineCount) : t.rooms.noOnlineUsers}
             </Text>
           </View>
+          )}
         </View>
       </View>
 

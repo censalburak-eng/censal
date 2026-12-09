@@ -24,6 +24,7 @@ export type TranslationStructure = {
     viewPlans: string;
     onlineUsers: (count: number) => string;
     noOnlineUsers: string;
+    onlineHiddenDefault: string;
   };
   auth: {
     appName: string;

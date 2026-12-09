@@ -410,6 +410,12 @@ function renderHumanDetails(log: AdminLog) {
     if (d.price_monthly) parts.push(`Aylık: ${d.price_monthly} ₺`);
     if (d.price_yearly) parts.push(`Yıllık: ${d.price_yearly} ₺`);
     if (d.price_pin_24h) parts.push(`Sabitleme: ${d.price_pin_24h} ₺`);
+    if (typeof d.show_online_count === "boolean") {
+      parts.push(d.show_online_count ? "Çevrim içi sayısı gösteriliyor" : "Çevrim içi sayısı gizlendi");
+    }
+    if (typeof d.online_hidden_text === "string" && d.online_hidden_text) {
+      parts.push(`Gizliyken yazan: "${d.online_hidden_text}"`);
+    }
 
     if (parts.length > 0) {
       return (

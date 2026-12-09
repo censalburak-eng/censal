@@ -24,6 +24,7 @@ export const ru: TranslationStructure = {
     viewPlans: 'Тарифы',
     onlineUsers: (count: number) => `${count} онлайн`,
     noOnlineUsers: '0 онлайн',
+    onlineHiddenDefault: 'Чат и объявления',
   },
   auth: {
     appName: 'Censal',

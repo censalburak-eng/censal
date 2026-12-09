@@ -49,3 +49,61 @@ export const fetchAppSettings = async (): Promise<AppSettings> => {
 };
 
 export const getAppSettings = fetchAppSettings;
+
+// ---------------------------------------------------------------------------
+// Görünüm ayarları (panelden): çevrim içi sayısı aç/kapa + kapalıyken yazan metin.
+// Bilerek ayrı sorgu: bu sütunlar eksik/erişilemez olsa bile free_mode ve abonelik
+// kontrolü (fetchAppSettings) etkilenmesin. Hata olursa son bilinen değer, o da yoksa
+// eski davranış (çevrim içi AÇIK) kullanılır.
+// ---------------------------------------------------------------------------
+export type DisplaySettings = {
+  show_online_count: boolean;
+  online_hidden_text: string;
+};
+
+export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
+  show_online_count: true,
+  online_hidden_text: '',
+};
+
+const DISPLAY_CACHE_KEY = '@display_settings_cache';
+let memoryDisplayCache: DisplaySettings | null = null;
+
+AsyncStorage.getItem(DISPLAY_CACHE_KEY).then((raw) => {
+  if (raw) {
+    try {
+      memoryDisplayCache = JSON.parse(raw);
+    } catch { }
+  }
+});
+
+export const displaySettingsKeys = {
+  all: ['display_settings'] as const,
+};
+
+export const getCachedDisplaySettings = (): DisplaySettings | undefined => {
+  return memoryDisplayCache ?? undefined;
+};
+
+export const fetchDisplaySettings = async (): Promise<DisplaySettings> => {
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('show_online_count, online_hidden_text')
+    .limit(1)
+    .single();
+
+  if (error || !data) {
+    return memoryDisplayCache ?? DEFAULT_DISPLAY_SETTINGS;
+  }
+
+  const row = data as Partial<DisplaySettings>;
+  const settings: DisplaySettings = {
+    show_online_count: row.show_online_count !== false,
+    online_hidden_text: (row.online_hidden_text ?? '').trim(),
+  };
+
+  memoryDisplayCache = settings;
+  AsyncStorage.setItem(DISPLAY_CACHE_KEY, JSON.stringify(settings)).catch(() => { });
+
+  return settings;
+};

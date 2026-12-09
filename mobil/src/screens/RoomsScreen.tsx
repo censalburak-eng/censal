@@ -14,6 +14,7 @@ import { useConversations, useConversationsRealtime } from '../hooks/useDirectMe
 import { useRoomCounts } from '../hooks/usePresence';
 import { SkeletonList, ErrorView, EmptyView } from '../components/ui';
 import { useEntitlement } from '../hooks/useEntitlement';
+import { useDisplaySettings } from '../hooks/useDisplaySettings';
 import { tokens } from '../theme/tokens';
 import { useTheme } from '../theme';
 import { useI18n } from '../i18n';
@@ -27,6 +28,8 @@ export const RoomsScreen: React.FC = () => {
   useConversationsRealtime(user?.id);
   // Odalardaki anlık çevrim içi sayısını takip et
   const roomCounts = useRoomCounts();
+  // Panelden çevrim içi sayısı aç/kapa
+  const { showOnline, hiddenText } = useDisplaySettings();
   const { data: rooms = CITIES_DATA, isLoading: isRoomsLoading, isError, refetch } = useRooms();
   const { canAccessRooms, isLoading: isEntitlementLoading } = useEntitlement(user?.id);
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,9 +100,11 @@ export const RoomsScreen: React.FC = () => {
         onPress={handleRoomPress}
         isLocked={!canAccessRooms}
         onlineCount={roomCounts[item.id] || 0}
+        showOnline={showOnline}
+        hiddenText={hiddenText}
       />
     ),
-    [handleRoomPress, canAccessRooms, roomCounts]
+    [handleRoomPress, canAccessRooms, roomCounts, showOnline, hiddenText]
   );
 
   // Not: getItemLayout bilerek yok. Eskiden satır yüksekliği sabit verticalScale(58) varsayılıyordu;

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { settingsApi, type AppSettings } from '@/api/settingsApi';
+import { settingsApi, type AppSettings, type DisplaySettings } from '@/api/settingsApi';
 import { toast } from 'sonner';
 import { cityApi } from '@/api/cityApi';
 
@@ -49,6 +49,44 @@ export function useAppSettings() {
     isError: query.isError,
     error: query.error,
     updateSettings: updateMutation.mutate,
+    isUpdating: updateMutation.isPending,
+  };
+}
+
+export function useDisplaySettings() {
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    queryKey: [...settingsKeys.all, 'display'] as const,
+    queryFn: settingsApi.getDisplaySettings,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: settingsApi.updateDisplaySettings,
+    onSuccess: (updated: DisplaySettings) => {
+      queryClient.setQueryData([...settingsKeys.all, 'display'], updated);
+      queryClient.invalidateQueries({ queryKey: ['admin_logs'] });
+      toast.success('Görünüm ayarı güncellendi');
+      logsApi.logAction({
+        action: 'SETTINGS_UPDATE',
+        target_type: 'settings',
+        target_id: '1',
+        details: {
+          show_online_count: updated.show_online_count,
+          online_hidden_text: updated.online_hidden_text,
+        },
+      });
+    },
+    onError: (err: Error) => {
+      toast.error('Görünüm ayarı güncellenirken hata oluştu: ' + err.message);
+    },
+  });
+
+  return {
+    display: query.data,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    updateDisplay: updateMutation.mutate,
     isUpdating: updateMutation.isPending,
   };
 }

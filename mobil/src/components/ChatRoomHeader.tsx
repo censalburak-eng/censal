@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme';
 import { tokens } from '../theme/tokens';
 import { useI18n } from "@/i18n";
+import { useDisplaySettings } from '../hooks/useDisplaySettings';
 
 type ChatRoomHeaderProps = {
   roomName: string;
@@ -24,6 +25,9 @@ export const ChatRoomHeader: React.FC<ChatRoomHeaderProps> = ({
   const router = useRouter();
   const { colors } = useTheme();
   const { t } = useI18n();
+  // Panelden çevrim içi kapatıldıysa ya da odada kimse yoksa sayı/nokta yerine sabit metin
+  const { showOnline, hiddenText } = useDisplaySettings();
+  const showText = !showOnline || onlineCount <= 0;
 
   return (
     <View
@@ -93,6 +97,19 @@ export const ChatRoomHeader: React.FC<ChatRoomHeaderProps> = ({
           >
             {t.roomHeader.roomTitle(roomName)}
           </Text>
+          {showText ? (
+            <Text
+              style={{
+                color: colors.muted,
+                fontSize: tokens.moderateScale(11),
+                fontWeight: tokens.typography.fontWeight.semibold,
+                marginTop: 1,
+              }}
+              numberOfLines={1}
+            >
+              {hiddenText}
+            </Text>
+          ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
             <View
               style={{
@@ -113,6 +130,7 @@ export const ChatRoomHeader: React.FC<ChatRoomHeaderProps> = ({
               {onlineCount > 0 ? t.rooms.onlineUsers(onlineCount) : t.rooms.noOnlineUsers}
             </Text>
           </View>
+          )}
         </View>
       </View>
 
