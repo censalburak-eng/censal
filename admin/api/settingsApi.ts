@@ -50,9 +50,11 @@ export const settingsApi = {
       .update(payload)
       .eq('id', 1)
       .select('show_online_count, online_hidden_text')
-      .single();
+      .maybeSingle();
 
-    if (error) throw error;
+    if (error) throw new Error('Kaydedilemedi, bağlantıyı kontrol edip tekrar deneyin.');
+    // Satır dönmediyse yetki yok (oturum düşmüş olabilir)
+    if (!data) throw new Error('Yetki yok. Çıkış yapıp tekrar giriş yapın.');
     const row = data as Partial<DisplaySettings>;
     return {
       show_online_count: row.show_online_count !== false,

@@ -36,7 +36,8 @@ export function OnlineDisplayCard() {
 
   const handleToggle = (checked: boolean) => {
     setShowOnline(checked);
-    updateDisplay({ show_online_count: checked });
+    // Kayıt başarısız olursa anahtarı eski konumuna döndür (veritabanıyla tutarlı kalsın)
+    updateDisplay({ show_online_count: checked }, { onError: () => setShowOnline(!checked) });
   };
 
   const handleSaveText = () => {

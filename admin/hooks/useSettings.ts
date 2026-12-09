@@ -78,7 +78,7 @@ export function useDisplaySettings() {
       });
     },
     onError: (err: Error) => {
-      toast.error('Görünüm ayarı güncellenirken hata oluştu: ' + err.message);
+      toast.error('Ayar kaydedilemedi. ' + err.message);
     },
   });
 
