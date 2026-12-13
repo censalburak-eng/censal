@@ -131,6 +131,19 @@ export const hasCensalProEntitlement = (customerInfo: CustomerInfo | null | unde
 };
 
 /**
+ * Mavi tik satın alımı (tek seferlik ürün, abonelik ya da `mavi_tik` yetkisi) CustomerInfo'da var mı?
+ * Geri yüklemede "bulunamadı" ile "işleniyor" mesajını ayırmak için kullanılır.
+ */
+export const hasBlueTickPurchase = (customerInfo: CustomerInfo | null | undefined): boolean => {
+  if (!customerInfo) return false;
+  if (customerInfo.entitlements.active['mavi_tik']?.isActive) return true;
+  const ids: string[] = [...BLUE_TICK_PRODUCT_IDS.oneTime, ...BLUE_TICK_PRODUCT_IDS.subscriptions];
+  const matches = (productId: string) => ids.some((id) => productId === id || productId.startsWith(`${id}:`));
+  if (customerInfo.nonSubscriptionTransactions.some((tx) => matches(tx.productIdentifier))) return true;
+  return customerInfo.activeSubscriptions.some(matches);
+};
+
+/**
  * Fetches the latest CustomerInfo from RevenueCat.
  */
 export const getCustomerInfo = async (): Promise<CustomerInfo | null> => {

@@ -564,6 +564,7 @@ export const tr: TranslationStructure = {
     successTitle: 'Tebrikler!',
     successMessage: 'Mavi tikin hesabına eklendi.',
     pendingMessage: 'Ödemen alındı, tikin birkaç dakika içinde görünecek.',
+    restoreNotFound: 'Bu hesapta geri yüklenecek bir mavi tik satın alımı bulunamadı.',
     unavailable: 'Mavi tik şu an satın alınamıyor. Lütfen daha sonra tekrar dene.',
     failed: 'Satın alım tamamlanamadı. Lütfen tekrar dene.',
   },

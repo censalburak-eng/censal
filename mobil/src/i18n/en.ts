@@ -564,6 +564,7 @@ export const en: TranslationStructure = {
     successTitle: 'Congratulations!',
     successMessage: 'Your blue tick has been added to your account.',
     pendingMessage: 'Payment received, your tick will appear within a few minutes.',
+    restoreNotFound: 'No blue tick purchase was found to restore on this account.',
     unavailable: 'The blue tick cannot be purchased right now. Please try again later.',
     failed: 'The purchase could not be completed. Please try again.',
   },

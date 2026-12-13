@@ -466,6 +466,7 @@ export type TranslationStructure = {
     successTitle: string;
     successMessage: string;
     pendingMessage: string;
+    restoreNotFound: string;
     unavailable: string;
     failed: string;
   };

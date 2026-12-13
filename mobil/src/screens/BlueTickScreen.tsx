@@ -13,7 +13,7 @@ import { tokens } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { AppButton, AppModal, BackButton, LoadingView } from '../components/ui';
 import { VerifiedBadge, VERIFIED_BLUE } from '../components/ui/VerifiedBadge';
-import { getBlueTickStoreProduct, purchaseStoreProduct, restorePurchases } from '../lib/purchases';
+import { getBlueTickStoreProduct, hasBlueTickPurchase, purchaseStoreProduct, restorePurchases } from '../lib/purchases';
 import { getBlueTickStatus, blueTickKeys } from '../api/blueTickApi';
 import { profileKeys } from '../hooks/useProfile';
 
@@ -105,7 +105,12 @@ export const BlueTickScreen: React.FC = () => {
     if (busy) return;
     setBusy('restore');
     try {
-      await restorePurchases();
+      const { customerInfo, error } = await restorePurchases();
+      // Geri yüklenecek bir mavi tik alımı yoksa "ödemen alındı" deme
+      if (error || !hasBlueTickPurchase(customerInfo)) {
+        show({ title: s.title, message: s.restoreNotFound, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
+        return;
+      }
       // Geri yükleme RevenueCat'e mevcut satın alımı yeniden bildirir; webhook tiki açar
       const ok = await waitForTick();
       if (!ok) {
