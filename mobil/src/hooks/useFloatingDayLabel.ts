@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, type ViewToken } from "react-native";
+import { Animated, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from "react-native";
 import type { Language, TranslationStructure as Translations } from "../i18n/types";
 import { buildDayLabels, localeFor } from "../utils/messageDates";
 
-const HIDE_AFTER_MS = 1200;
+/** Kaydırma bittikten bu kadar sonra balon kaybolur. */
+const HIDE_AFTER_MS = 1000;
+/**
+ * Listenin en üstündeyken (ilk günün ayracı ekrandayken) balon gösterilmez,
+ * yoksa aynı tarih alt alta iki kez görünür. Başlık + ilk ayraç yüksekliği kadar.
+ */
+const TOP_ZONE_PX = 90;
 
 /**
  * Sohbet listesinde kaydırırken üstte çıkan tarih balonu.
  * Ekranda en üstteki mesajın gününü gösterir; sadece kullanıcı parmakla kaydırınca görünür,
- * kaydırma durduktan kısa süre sonra kaybolur. Programla yapılan kaydırmalarda (açılış,
+ * kaydırma bitince kısa süre sonra kaybolur. Programla yapılan kaydırmalarda (açılış,
  * "en alta git") çıkmaz.
  */
 export function useFloatingDayLabel<T>(params: {
@@ -33,9 +39,42 @@ export function useFloatingDayLabel<T>(params: {
 
   const [label, setLabel] = useState<string | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
-  const activeRef = useRef(false);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const topIdRef = useRef<string | null>(null);
+
+  // Görünürlük: kullanıcı kaydırıyor (active) VE listenin en üstünde değiliz
+  const activeRef = useRef(false);
+  const draggingRef = useRef(false);
+  const atTopRef = useRef(false);
+  const shownRef = useRef(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applyVisibility = useCallback(() => {
+    const want = activeRef.current && !atTopRef.current;
+    if (want === shownRef.current) return;
+    shownRef.current = want;
+    opacity.stopAnimation();
+    Animated.timing(opacity, {
+      toValue: want ? 1 : 0,
+      duration: want ? 120 : 200,
+      useNativeDriver: true,
+    }).start();
+  }, [opacity]);
+
+  const clearHide = useCallback(() => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  }, []);
+
+  const scheduleHide = useCallback(() => {
+    clearHide();
+    hideTimer.current = setTimeout(() => {
+      hideTimer.current = null;
+      activeRef.current = false;
+      applyVisibility();
+    }, HIDE_AFTER_MS);
+  }, [applyVisibility, clearHide]);
 
   // FlatList bu iki değerin sonradan değişmesine izin vermiyor: ref ile sabit tutulur
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 1 }).current;
@@ -59,33 +98,46 @@ export function useFloatingDayLabel<T>(params: {
     setLabel((prev) => (prev === next ? prev : next));
   }, [labels]);
 
-  const scheduleHide = useCallback(() => {
-    if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => {
-      activeRef.current = false;
-      Animated.timing(opacity, { toValue: 0, duration: 250, useNativeDriver: true }).start();
-    }, HIDE_AFTER_MS);
-  }, [opacity]);
-
   const onScrollBeginDrag = useCallback(() => {
-    if (!activeRef.current) {
-      activeRef.current = true;
-      opacity.stopAnimation();
-      Animated.timing(opacity, { toValue: 1, duration: 120, useNativeDriver: true }).start();
-    }
-    scheduleHide();
-  }, [opacity, scheduleHide]);
+    draggingRef.current = true;
+    activeRef.current = true;
+    clearHide();
+    applyVisibility();
+  }, [applyVisibility, clearHide]);
 
-  const onScroll = useCallback(() => {
+  const onScrollEndDrag = useCallback(() => {
+    draggingRef.current = false;
     if (activeRef.current) scheduleHide();
   }, [scheduleHide]);
 
-  useEffect(
-    () => () => {
-      if (hideTimer.current) clearTimeout(hideTimer.current);
+  const onMomentumScrollEnd = useCallback(() => {
+    if (activeRef.current && !draggingRef.current) scheduleHide();
+  }, [scheduleHide]);
+
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const atTop = e.nativeEvent.contentOffset.y < TOP_ZONE_PX;
+      if (atTop !== atTopRef.current) {
+        atTopRef.current = atTop;
+        applyVisibility();
+      }
+      // Parmak bırakıldıktan sonraki süzülme: her olayda süre baştan başlar,
+      // süzülme bitince (onMomentumScrollEnd gelmese bile) balon kaybolur
+      if (activeRef.current && !draggingRef.current) scheduleHide();
     },
-    []
+    [applyVisibility, scheduleHide]
   );
 
-  return { label, opacity, viewabilityConfig, onViewableItemsChanged, onScroll, onScrollBeginDrag };
+  useEffect(() => clearHide, [clearHide]);
+
+  return {
+    label,
+    opacity,
+    viewabilityConfig,
+    onViewableItemsChanged,
+    onScroll,
+    onScrollBeginDrag,
+    onScrollEndDrag,
+    onMomentumScrollEnd,
+  };
 }

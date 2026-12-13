@@ -563,7 +563,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
   const onListScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       handleListScroll(e);
-      floatingDay.onScroll();
+      floatingDay.onScroll(e);
     },
     [handleListScroll, floatingDay.onScroll]
   );
@@ -641,6 +641,8 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               onScroll={onListScroll}
               onScrollBeginDrag={onListScrollBeginDrag}
+              onScrollEndDrag={floatingDay.onScrollEndDrag}
+              onMomentumScrollEnd={floatingDay.onMomentumScrollEnd}
               viewabilityConfig={floatingDay.viewabilityConfig}
               onViewableItemsChanged={floatingDay.onViewableItemsChanged}
               scrollEventThrottle={50}
