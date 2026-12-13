@@ -321,7 +321,7 @@ export const ProfileScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* 2. KULLANICI KİMLİK KARTI */}
-        <ProfileHeroCard profile={profile} phone={user?.phone} />
+        <ProfileHeroCard profile={profile} phone={user?.phone} isVerified={blueTick?.is_verified === true} />
 
         {/* 3. PROFİL VE HESAP AYARLARI */}
         <ProfileMenuGroup title={t.profileScreen.sectionTitle} items={profileAndAccountItems} />

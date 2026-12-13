@@ -9,13 +9,15 @@ import { useTheme } from '../theme';
 import { tokens } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { ImageViewerModal } from './ui/ImageViewerModal';
+import { VerifiedBadge } from './ui/VerifiedBadge';
 
 type ProfileHeroCardProps = {
   profile?: Profile | null;
   phone?: string | null;
+  isVerified?: boolean;
 };
 
-export const ProfileHeroCard: React.FC<ProfileHeroCardProps> = ({ profile, phone }) => {
+export const ProfileHeroCard: React.FC<ProfileHeroCardProps> = ({ profile, phone, isVerified }) => {
   const router = useRouter();
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -143,16 +145,20 @@ export const ProfileHeroCard: React.FC<ProfileHeroCardProps> = ({ profile, phone
 
       {/* Kullanıcı Detayları */}
       <View style={{ flex: 1, gap: 4 }}>
-        <Text
-          style={{
-            color: colors.text,
-            fontSize: tokens.moderateScale(tokens.typography.fontSize.lg),
-            fontWeight: tokens.typography.fontWeight.bold,
-          }}
-          numberOfLines={1}
-        >
-          {fullName}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Text
+            style={{
+              color: colors.text,
+              fontSize: tokens.moderateScale(tokens.typography.fontSize.lg),
+              fontWeight: tokens.typography.fontWeight.bold,
+              flexShrink: 1,
+            }}
+            numberOfLines={1}
+          >
+            {fullName}
+          </Text>
+          {isVerified ? <VerifiedBadge size={tokens.moderateScale(18)} /> : null}
+        </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.scale(8), flexWrap: 'wrap' }}>
           {/* Şehir & Plaka Rozeti */}
