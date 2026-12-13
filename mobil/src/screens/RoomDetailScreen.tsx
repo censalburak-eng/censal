@@ -38,6 +38,7 @@ import { ChatRoomHeader } from "../components/ChatRoomHeader";
 import { requestPayment } from "../api/subscriptionApi";
 import { PinnedListingsBar } from "../components/PinnedListingsBar";
 import { ChatMessageItem } from "../components/ChatMessageItem";
+import { UserProfileSheet, UserProfileTarget } from "../components/ui/UserProfileSheet";
 import { DateSeparator, FloatingDateLabel } from "../components/ui/DateSeparator";
 import { buildDaySeparators, localeFor } from "../utils/messageDates";
 import { useFloatingDayLabel } from "../hooks/useFloatingDayLabel";
@@ -502,6 +503,18 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
     });
   }, [user?.id, router, startConversationMutation, t, language]);
 
+  // ─── Profil kartı (ada / fotoğrafa basınca) ──────────────
+  const [profileTarget, setProfileTarget] = useState<UserProfileTarget | null>(null);
+  const handleUserPress = useCallback((message: RoomMessage) => {
+    if (!message.userId) return;
+    setProfileTarget({
+      userId: message.userId,
+      name: message.userName,
+      avatarUrl: message.userAvatarUrl,
+      isVerified: message.isUserVerified,
+    });
+  }, []);
+
   // ─── Engelle ─────────────────────────────────────────────
   const handleBlockUser = useCallback((message: RoomMessage) => {
     showModal({
@@ -691,11 +704,12 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
             onDirectMessage={handleDirectMessage}
             onBlockUser={handleBlockUser}
             onOptionsPress={handleMessageOptions}
+            onUserPress={handleUserPress}
           />
         </>
       );
     },
-    [daySeparators, user?.id, handleReplyMessage, handlePin, handleReport, handleDirectMessage, handleBlockUser, handleMessageOptions]
+    [daySeparators, user?.id, handleReplyMessage, handlePin, handleReport, handleDirectMessage, handleBlockUser, handleMessageOptions, handleUserPress]
   );
 
   return (
@@ -749,6 +763,17 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
         onCallUser={handleCallUserFromPinned}
         onDirectMessage={(listing) => handleDirectMessage({ userId: listing.userId } as any)}
         onGoToMessage={(msgId) => scrollToMessage(msgId)}
+      />
+
+      {/* Profil Kartı */}
+      <UserProfileSheet
+        target={profileTarget}
+        onClose={() => setProfileTarget(null)}
+        onSendMessage={
+          profileTarget && profileTarget.userId !== user?.id
+            ? (userId) => handleDirectMessage({ userId } as RoomMessage)
+            : undefined
+        }
       />
 
       <KeyboardAvoidingView

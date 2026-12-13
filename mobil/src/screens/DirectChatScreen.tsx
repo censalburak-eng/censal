@@ -38,6 +38,7 @@ import { DateSeparator, FloatingDateLabel } from '../components/ui/DateSeparator
 import { buildDaySeparators, localeFor } from '../utils/messageDates';
 import { useFloatingDayLabel } from '../hooks/useFloatingDayLabel';
 import { DirectChatHeader } from '../components/DirectChatHeader';
+import { UserProfileSheet } from '../components/ui/UserProfileSheet';
 import { ChatInputBar, ChatReplyTarget } from '../components/ChatInputBar';
 import { AppModal, AppButton, LoadingView, ErrorView, EmptyView, ModalAction } from '../components/ui';
 import { useTheme } from '../theme';
@@ -103,6 +104,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
   }, [blockedList, otherUser]);
 
   const [replyingTo, setReplyingTo] = useState<ChatReplyTarget | null>(null);
+  const [isProfileCardOpen, setIsProfileCardOpen] = useState(false);
 
   // Kaydırma: ilk açılışta alta git; yeni mesajda sadece kullanıcı zaten alttaysa ya da
   // mesajı bu cihazdan az önce gönderdiyse alta kay; üste yaklaşınca eski sayfayı yükle.
@@ -613,6 +615,21 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
           // Bildirimden açılıp geçmiş yoksa geri tuşu boşa düşmesin, anasayfaya dönsün
           onBackPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           onOptionsPress={handleOptionsPress}
+          onProfilePress={otherUser?.id ? () => setIsProfileCardOpen(true) : undefined}
+        />
+
+        <UserProfileSheet
+          target={
+            isProfileCardOpen && otherUser?.id
+              ? {
+                  userId: otherUser.id,
+                  name: fullName,
+                  avatarUrl: otherUser.avatar_url,
+                  isVerified: otherUser.is_verified === true,
+                }
+              : null
+          }
+          onClose={() => setIsProfileCardOpen(false)}
         />
 
         {isLoading ? (

@@ -567,4 +567,11 @@ export const ar: TranslationStructure = {
     unavailable: 'لا يمكن شراء العلامة الزرقاء حالياً. يرجى المحاولة لاحقاً.',
     failed: 'تعذر إتمام الشراء. يرجى المحاولة مرة أخرى.',
   },
+  userProfileCard: {
+    fallbackName: 'مستخدم',
+    photoA11y: 'تكبير صورة الملف الشخصي',
+    supporter: 'صاحب العلامة الزرقاء · داعم لـ Censal',
+    sendMessage: 'إرسال رسالة',
+    close: 'إغلاق',
+  },
 };

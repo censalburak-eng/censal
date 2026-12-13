@@ -567,4 +567,11 @@ export const en: TranslationStructure = {
     unavailable: 'The blue tick cannot be purchased right now. Please try again later.',
     failed: 'The purchase could not be completed. Please try again.',
   },
+  userProfileCard: {
+    fallbackName: 'User',
+    photoA11y: 'Enlarge profile photo',
+    supporter: 'Blue tick holder · Censal supporter',
+    sendMessage: 'Send Message',
+    close: 'Close',
+  },
 };

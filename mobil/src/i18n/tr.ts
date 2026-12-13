@@ -567,6 +567,13 @@ export const tr: TranslationStructure = {
     unavailable: 'Mavi tik şu an satın alınamıyor. Lütfen daha sonra tekrar dene.',
     failed: 'Satın alım tamamlanamadı. Lütfen tekrar dene.',
   },
+  userProfileCard: {
+    fallbackName: 'Kullanıcı',
+    photoA11y: 'Profil fotoğrafını büyüt',
+    supporter: 'Mavi tik sahibi · Censal destekçisi',
+    sendMessage: 'Mesaj Gönder',
+    close: 'Kapat',
+  },
 };
 
 export type Translations = typeof tr;

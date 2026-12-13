@@ -18,6 +18,8 @@ type DirectChatHeaderProps = {
   statusText?: string;
   onBackPress: () => void;
   onOptionsPress: () => void;
+  /** Fotoğrafa / ada basınca profil kartı. Verilmezse fotoğraf büyütülür. */
+  onProfilePress?: () => void;
 };
 
 export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
@@ -30,6 +32,7 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
   statusText,
   onBackPress,
   onOptionsPress,
+  onProfilePress,
 }) => {
   const { colors } = useTheme();
   const { t } = useI18n();
@@ -81,9 +84,10 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
         {/* Avatar */}
         <Pressable
           onPress={() => {
-            if (avatarUrl) setIsPreviewVisible(true);
+            if (onProfilePress) onProfilePress();
+            else if (avatarUrl) setIsPreviewVisible(true);
           }}
-          disabled={!avatarUrl}
+          disabled={!onProfilePress && !avatarUrl}
           style={{
             width: tokens.scale(38),
             height: tokens.scale(38),
@@ -116,7 +120,12 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
           )}
         </Pressable>
 
-        <View style={{ flex: 1, gap: 1 }}>
+        <Pressable
+          onPress={onProfilePress}
+          disabled={!onProfilePress}
+          style={{ flex: 1, gap: 1 }}
+          accessibilityRole={onProfilePress ? 'button' : undefined}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Text
               style={{
@@ -153,7 +162,7 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
               {statusText || t.directChat.headerSubtitle}
             </Text>
           </View>
-        </View>
+        </Pressable>
       </View>
 
       <Pressable

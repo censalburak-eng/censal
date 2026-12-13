@@ -469,4 +469,11 @@ export type TranslationStructure = {
     unavailable: string;
     failed: string;
   };
+  userProfileCard: {
+    fallbackName: string;
+    photoA11y: string;
+    supporter: string;
+    sendMessage: string;
+    close: string;
+  };
 };

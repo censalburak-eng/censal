@@ -30,7 +30,32 @@ type ChatMessageItemProps = {
   onDirectMessage?: (message: RoomMessage) => void;
   onBlockUser?: (message: RoomMessage) => void;
   onOptionsPress?: (message: RoomMessage) => void;
+  /** Ada / fotoğrafa basınca profil kartı açmak için. Verilmezse eski davranış (foto büyütme / DM). */
+  onUserPress?: (message: RoomMessage) => void;
 };
+
+const nameRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 3, flexShrink: 1 };
+
+// Profil kartı bağlıysa ad satırı basılabilir; değilse düz View (balonun uzun basması bozulmasın).
+const NameWrapper: React.FC<{
+  onPress?: () => void;
+  onLongPress: () => void;
+  children: React.ReactNode;
+}> = ({ onPress, onLongPress, children }) =>
+  onPress ? (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={300}
+      hitSlop={{ top: 6, bottom: 4 }}
+      style={nameRowStyle}
+      accessibilityRole="button"
+    >
+      {children}
+    </Pressable>
+  ) : (
+    <View style={nameRowStyle}>{children}</View>
+  );
 
 const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
   message,
@@ -38,6 +63,7 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
   onReply,
   onDirectMessage,
   onOptionsPress,
+  onUserPress,
 }) => {
   const { colors, isDark } = useTheme();
   const { t } = useI18n();
@@ -225,7 +251,9 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
         {!isCurrentUser && (
           <Pressable
             onPress={() => {
-              if (message.userAvatarUrl) {
+              if (onUserPress) {
+                onUserPress(message);
+              } else if (message.userAvatarUrl) {
                 setIsAvatarModalVisible(true);
               } else if (onDirectMessage) {
                 onDirectMessage(message);
@@ -319,7 +347,10 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
                 marginBottom: 2,
               }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1 }}>
+              <NameWrapper
+                onPress={onUserPress ? () => onUserPress(message) : undefined}
+                onLongPress={handleLongPress}
+              >
                 <Text
                   style={{
                     color: getUserColor(message.userId || message.userName, isDark),
@@ -332,7 +363,7 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
                   {message.userName}
                 </Text>
                 {message.isUserVerified ? <VerifiedBadge size={tokens.moderateScale(14)} /> : null}
-              </View>
+              </NameWrapper>
               {message.isUserPhoneHidden && (
                 <Ionicons name="lock-closed" size={10} color={colors.muted} />
               )}

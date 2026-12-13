@@ -567,4 +567,11 @@ export const ru: TranslationStructure = {
     unavailable: 'Сейчас синюю галочку купить нельзя. Попробуйте позже.',
     failed: 'Не удалось завершить покупку. Попробуйте ещё раз.',
   },
+  userProfileCard: {
+    fallbackName: 'Пользователь',
+    photoA11y: 'Увеличить фото профиля',
+    supporter: 'Владелец синей галочки · Поддерживает Censal',
+    sendMessage: 'Написать',
+    close: 'Закрыть',
+  },
 };
