@@ -140,6 +140,13 @@ function AuthNavigationGate() {
             animation: 'slide_from_right',
           }}
         />
+        <Stack.Screen
+          name="blue-tick"
+          options={{
+            headerShown: false,
+            animation: 'slide_from_right',
+          }}
+        />
       </Stack>
     </>
   );

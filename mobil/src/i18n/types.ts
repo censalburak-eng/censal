@@ -81,6 +81,7 @@ export type TranslationStructure = {
     saving: string;
     validationError: string;
     bannedWordError: string;
+    tickInNameError: string;
     logoutTitle: string;
     logoutConfirm: string;
     deleteAccountTitle: string;
@@ -361,6 +362,7 @@ export type TranslationStructure = {
     editProfile: string; editProfileSub: string;
     subscriptions: string; subscriptionsSub: string; subscriptionsInfo: string;
     blockedUsers: string; blockedCount: (n: number) => string;
+    blueTick: string; blueTickSub: string; blueTickActiveSub: string;
     darkMode: string; on: string; off: string;
     notifications: string; notificationsSub: string;
     support: string; supportSub: string;
@@ -443,5 +445,28 @@ export type TranslationStructure = {
     expiredBadge: string;
     activeBadge: string;
     roomPrefix: (plate: string, name: string) => string;
+  };
+  blueTickScreen: {
+    title: string;
+    heading: string;
+    description: string;
+    perk1: string;
+    perk2: string;
+    perk3: string;
+    notice: string;
+    buyButton: (price: string) => string;
+    buyButtonNoPrice: string;
+    activeTitle: string;
+    activeUntil: (date: string) => string;
+    activeLifetime: string;
+    activeByAdmin: string;
+    manage: string;
+    restore: string;
+    processing: string;
+    successTitle: string;
+    successMessage: string;
+    pendingMessage: string;
+    unavailable: string;
+    failed: string;
   };
 };

@@ -230,6 +230,42 @@ export const getPinStoreProduct = async (): Promise<PurchasesStoreProduct | null
 };
 
 /**
+ * Ücretli mavi tik ürünü. Müşteri aylık abonelik ya da tek seferlik ürün açabilir:
+ * önce abonelik kimliklerine, yoksa tek seferlik ürüne bakılır. Tik sunucuda
+ * (RevenueCat webhook -> mavi_tik_webhook RPC) açılır; uygulama sadece satın alır.
+ */
+export const BLUE_TICK_PRODUCT_IDS = {
+  subscriptions: ['censal_mavi_tik_aylik', 'censal_mavi_tik_yillik'],
+  oneTime: ['censal_mavi_tik'],
+} as const;
+
+export const getBlueTickStoreProduct = async (): Promise<PurchasesStoreProduct | null> => {
+  if (Platform.OS === 'web') return null;
+  await ensureRevenueCatConfigured();
+  if (!isConfigured) return null;
+
+  try {
+    const subs = await Purchases.getProducts(
+      [...BLUE_TICK_PRODUCT_IDS.subscriptions],
+      Purchases.PRODUCT_CATEGORY.SUBSCRIPTION
+    );
+    // Abonelikte kimlik "urun:temel_plan" biçiminde gelebilir
+    for (const id of BLUE_TICK_PRODUCT_IDS.subscriptions) {
+      const found = subs.find((p) => p.identifier === id || p.identifier.startsWith(`${id}:`));
+      if (found) return found;
+    }
+    const oneTime = await Purchases.getProducts(
+      [...BLUE_TICK_PRODUCT_IDS.oneTime],
+      Purchases.PRODUCT_CATEGORY.NON_SUBSCRIPTION
+    );
+    return oneTime[0] ?? null;
+  } catch (error) {
+    console.warn('[RevenueCat] Failed to fetch blue tick product:', error);
+    return null;
+  }
+};
+
+/**
  * Purchases a store product directly (e.g. non-subscription 24h pin product).
  */
 export const purchaseStoreProduct = async (

@@ -22,6 +22,8 @@ import { LegalTermsModal } from '../components/LegalTermsModal';
 import { SupportContactModal } from '../components/SupportContactModal';
 import { useBlockedUsers } from '@/hooks/useDirectMessages';
 import { useRevenueCat } from '../hooks/useRevenueCat';
+import { useQuery } from '@tanstack/react-query';
+import { getBlueTickStatus, blueTickKeys } from '../api/blueTickApi';
 import {
   isNotificationsEnabledAsync,
   setNotificationsEnabledAsync,
@@ -35,6 +37,12 @@ export const ProfileScreen: React.FC = () => {
   const { data: profile, isLoading, isError, refetch } = useProfile(user?.id);
   const { data: blockedList } = useBlockedUsers();
   const { isPro, presentCustomerCenter } = useRevenueCat();
+  const { data: blueTick } = useQuery({
+    queryKey: blueTickKeys.status(user?.id),
+    queryFn: getBlueTickStatus,
+    enabled: !!user?.id,
+    retry: false,
+  });
   const deleteAccountMutation = useDeleteAccount();
   const { modalProps, show, hide } = useModal();
   const { colors, isDark, setMode } = useTheme();
@@ -186,6 +194,13 @@ export const ProfileScreen: React.FC = () => {
       title: t.profileScreen.subscriptions,
       subtitle: t.profileScreen.subscriptionsSub,
       onPress: () => router.push('/subscriptions'),
+    },
+    {
+      id: 'blue_tick',
+      iconName: 'checkmark-done-circle-outline',
+      title: t.profileScreen.blueTick,
+      subtitle: blueTick?.is_verified ? t.profileScreen.blueTickActiveSub : t.profileScreen.blueTickSub,
+      onPress: () => router.push('/blue-tick'),
     },
     {
       id: 'blocked_users',

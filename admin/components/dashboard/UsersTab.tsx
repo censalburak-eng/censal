@@ -33,10 +33,20 @@ import {
 // Uygulamadaki mavi tikle aynı renk
 const VERIFIED_BLUE = "#1D9BF0";
 
-function VerifiedMark() {
+function VerifiedMark({ source, until }: { source?: string | null; until?: string | null }) {
+  const purchased = source === "satin_alim";
+  const untilText = until ? new Date(until).toLocaleDateString("tr-TR") : null;
+  const title = purchased
+    ? `Mavi tik: satın aldı${untilText ? ` (bitiş ${untilText})` : " (süresiz)"}`
+    : "Mavi tik: panelden verildi";
   return (
-    <span title="Mavi tik (onaylı hesap)" className="inline-flex shrink-0">
+    <span title={title} className="inline-flex shrink-0 items-center gap-1">
       <BadgeCheckIcon className="size-4" style={{ color: VERIFIED_BLUE }} aria-label="Mavi tik" />
+      {purchased && (
+        <span className="text-[10px] font-medium leading-none" style={{ color: VERIFIED_BLUE }}>
+          Satın
+        </span>
+      )}
     </span>
   );
 }
@@ -177,7 +187,7 @@ export function UsersTab() {
                           <div className="min-w-0">
                             <div className="font-semibold text-foreground flex items-center gap-1.5 flex-wrap">
                               <span className="truncate">{fullName}</span>
-                              {user.is_verified && <VerifiedMark />}
+                              {user.is_verified && <VerifiedMark source={user.verified_source} until={user.verified_until} />}
                               {user.role === "admin" && (
                                 <Badge variant="outline" className="text-[10px] py-0 px-1 border-primary text-primary">
                                   ADMIN
@@ -339,7 +349,7 @@ export function UsersTab() {
                               <div>
                                 <div className="font-medium text-foreground flex items-center gap-1.5">
                                   {fullName}
-                                  {user.is_verified && <VerifiedMark />}
+                                  {user.is_verified && <VerifiedMark source={user.verified_source} until={user.verified_until} />}
                                   {user.role === "admin" && (
                                     <Badge variant="outline" className="text-[10px] py-0 px-1 border-primary text-primary">
                                       ADMIN

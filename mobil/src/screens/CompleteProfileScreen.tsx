@@ -25,6 +25,9 @@ import { AppTextInput } from '../components/ui/AppInput';
 import { formatPhone, sanitizePhone, PHONE_MAX_DIGITS } from '../utils/phone';
 import { supabase } from '../lib/supabase';
 
+// supabase/sql/06 ile aynı liste: ✓ ✔ ☑ ✅ 🗸 🗹 √
+const NAME_TICK_RE = /[✓✔☑✅√]|\u{1F5F8}|\u{1F5F9}/u;
+
 export const CompleteProfileScreen: React.FC = () => {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const isEdit = mode === 'edit';
@@ -88,6 +91,12 @@ export const CompleteProfileScreen: React.FC = () => {
     }
     if (!user?.id) {
       setError(t.errors.unauthorized);
+      return;
+    }
+
+    // Tik işareti isimde yasak (sahte mavi tik). Sunucu da siler (supabase/sql/06); burada uyarı.
+    if (NAME_TICK_RE.test(ad) || NAME_TICK_RE.test(soyad)) {
+      setError(t.profile.tickInNameError);
       return;
     }
 

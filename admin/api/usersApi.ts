@@ -15,6 +15,10 @@ export type AdminUser = {
   created_at: string;
   /** Mavi tik. null: veritabanında henüz sütun yok (05_mavi_tik.sql uygulanmamış) */
   is_verified: boolean | null;
+  /** 'admin' (panelden) | 'satin_alim' (uygulamadan satın aldı) | null */
+  verified_source: string | null;
+  /** Satın alınan tikin bitişi (tek seferlikte null) */
+  verified_until: string | null;
   subscription_id: string | null;
   subscription_plan: string | null;
   subscription_status: string | null;
@@ -53,7 +57,7 @@ export const usersApi = {
 
     // Query subscriptions only for the returned users (Eliminates full table scan of subscriptions)
     const userIds = profiles.map((p) => p.id);
-    const [{ data: subs }, verifiedRes] = await Promise.all([
+    const [{ data: subs }, verifiedRes, sourceRes] = await Promise.all([
       supabase
         .from('subscriptions')
         .select('id, user_id, plan, status, expires_at, source, created_at')
@@ -61,7 +65,16 @@ export const usersApi = {
         .order('created_at', { ascending: false }),
       // Mavi tik ayrı sorguda: sütun henüz yoksa liste yine yüklensin
       supabase.from('profiles').select('id, is_verified').in('id', userIds),
+      // Tikin kaynağı (panel / satın alma): 07 uygulanmamışsa hata verir, yok sayılır
+      supabase.rpc('admin_mavi_tik_kaynaklari'),
     ]);
+    const sourceMap = new Map<string, { verified_source: string | null; verified_until: string | null }>(
+      sourceRes.error
+        ? []
+        : ((sourceRes.data ?? []) as { id: string; verified_source: string | null; verified_until: string | null }[]).map(
+            (r) => [r.id, { verified_source: r.verified_source, verified_until: r.verified_until }]
+          )
+    );
     const verifiedMap: Map<string, boolean> | null = verifiedRes.error
       ? null
       : new Map(
@@ -93,6 +106,8 @@ export const usersApi = {
         avatar_url: p.avatar_url,
         created_at: p.created_at,
         is_verified: verifiedMap ? verifiedMap.get(p.id) ?? false : null,
+        verified_source: sourceMap.get(p.id)?.verified_source ?? null,
+        verified_until: sourceMap.get(p.id)?.verified_until ?? null,
         subscription_id: sub ? sub.id : null,
         subscription_plan: sub ? sub.plan : null,
         subscription_status: sub ? sub.status : null,
