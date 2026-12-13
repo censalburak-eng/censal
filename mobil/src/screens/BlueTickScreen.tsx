@@ -111,12 +111,14 @@ export const BlueTickScreen: React.FC = () => {
         show({ title: s.title, message: s.restoreNotFound, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
         return;
       }
-      // Geri yükleme RevenueCat'e mevcut satın alımı yeniden bildirir; webhook tiki açar
+      // Geri yükleme RevenueCat'e mevcut satın alımı yeniden bildirir; webhook tiki açar.
+      // İade edilen alımlar RevenueCat geçmişinde kalmaya devam ediyor; bu yüzden tik
+      // gelmezse "ödemen alındı" değil, "geri yüklenecek alım bulunamadı" denir.
       const ok = await waitForTick();
-      if (!ok) {
-        show({ title: s.title, message: s.pendingMessage, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
-      } else {
+      if (ok) {
         showResult(true);
+      } else {
+        show({ title: s.title, message: s.restoreNotFound, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
       }
     } finally {
       if (mountedRef.current) setBusy(null);
