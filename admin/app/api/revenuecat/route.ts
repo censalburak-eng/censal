@@ -6,8 +6,8 @@ import { createClient } from "@supabase/supabase-js";
  * Giriş istemez (proxy.ts bu yolu dışarıda bırakır). Yetki kontrolü veritabanında:
  * Authorization başlığı public.mavi_tik_webhook RPC'sine aynen iletilir, RPC kayıtlı
  * özetle karşılaştırır; yanlışsa hiçbir şey değiştirmez.
+ * POST her istekte çalışır (önbelleğe alınmaz).
  */
-export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   const auth = request.headers.get("authorization");
