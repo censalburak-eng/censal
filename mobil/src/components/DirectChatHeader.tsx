@@ -6,12 +6,14 @@ import { tokens } from '../theme/tokens';
 import { useTheme } from '../theme';
 import { useI18n } from '@/i18n';
 import { ImageViewerModal } from './ui/ImageViewerModal';
+import { VerifiedBadge } from './ui/VerifiedBadge';
 
 type DirectChatHeaderProps = {
   fullName: string;
   initials: string;
   avatarUrl?: string | null;
   isBlockedByMe: boolean;
+  isVerified?: boolean;
   isOnline?: boolean;
   statusText?: string;
   onBackPress: () => void;
@@ -23,6 +25,7 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
   initials,
   avatarUrl,
   isBlockedByMe,
+  isVerified,
   isOnline,
   statusText,
   onBackPress,
@@ -114,16 +117,20 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
         </Pressable>
 
         <View style={{ flex: 1, gap: 1 }}>
-          <Text
-            style={{
-              color: colors.text,
-              fontSize: tokens.moderateScale(tokens.typography.fontSize.base),
-              fontWeight: tokens.typography.fontWeight.bold,
-            }}
-            numberOfLines={1}
-          >
-            {fullName}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: tokens.moderateScale(tokens.typography.fontSize.base),
+                fontWeight: tokens.typography.fontWeight.bold,
+                flexShrink: 1,
+              }}
+              numberOfLines={1}
+            >
+              {fullName}
+            </Text>
+            {isVerified ? <VerifiedBadge size={tokens.moderateScale(15)} /> : null}
+          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
             {isOnline && (
               <View

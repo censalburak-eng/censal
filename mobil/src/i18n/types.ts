@@ -263,6 +263,9 @@ export type TranslationStructure = {
     quotaFullHint: string;
   };
   messageItem: {
+    dateToday: string;
+    dateYesterday: string;
+    verified: string;
     edited: string;
     sharedLocation: string;
     openInMap: string;

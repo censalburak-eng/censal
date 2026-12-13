@@ -37,7 +37,8 @@ export const fetchRoomMessages = async (
         first_name,
         last_name,
         avatar_url,
-        hide_phone
+        hide_phone,
+        is_verified
       )
     `)
     .eq('city_id', roomId)
@@ -147,6 +148,7 @@ export const fetchRoomMessages = async (
       userName,
       userAvatarUrl: profile?.avatar_url ?? null,
       isUserPhoneHidden: profile?.hide_phone ?? true,
+      isUserVerified: profile?.is_verified === true,
       type: item.type ?? 'text',
       body: item.body,
       mediaPath: item.media_key,
@@ -194,7 +196,8 @@ export const fetchPinnedListings = async (
         first_name,
         last_name,
         avatar_url,
-        hide_phone
+        hide_phone,
+        is_verified
       )
     `)
     .eq('city_id', roomId)
@@ -227,6 +230,7 @@ export const fetchPinnedListings = async (
       userName,
       userPhone: undefined,
       isPhoneHidden: profile?.hide_phone ?? true,
+      isVerified: profile?.is_verified === true,
       avatarUrl: profile?.avatar_url ?? null,
       body: item.messages?.body ?? 'Sabit Şehir İlanı',
       type: item.messages?.type ?? 'text',

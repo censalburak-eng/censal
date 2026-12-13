@@ -310,6 +310,9 @@ export const tr: TranslationStructure = {
     quotaFullHint: 'Mevcut ilanlardan birinin süresi dolunca yeni ilan sabitleyebilirsiniz.',
   },
   messageItem: {
+    dateToday: 'Bugün',
+    dateYesterday: 'Dün',
+    verified: 'Onaylı hesap',
     edited: 'düzenlendi',
     sharedLocation: 'Paylaşılan Konum',
     openInMap: 'Haritada Aç',

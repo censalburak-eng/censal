@@ -13,6 +13,8 @@ export type AdminUser = {
   city_id: string | null;
   avatar_url: string | null;
   created_at: string;
+  /** Mavi tik. null: veritabanında henüz sütun yok (05_mavi_tik.sql uygulanmamış) */
+  is_verified: boolean | null;
   subscription_id: string | null;
   subscription_plan: string | null;
   subscription_status: string | null;
@@ -51,11 +53,23 @@ export const usersApi = {
 
     // Query subscriptions only for the returned users (Eliminates full table scan of subscriptions)
     const userIds = profiles.map((p) => p.id);
-    const { data: subs } = await supabase
-      .from('subscriptions')
-      .select('id, user_id, plan, status, expires_at, source, created_at')
-      .in('user_id', userIds)
-      .order('created_at', { ascending: false });
+    const [{ data: subs }, verifiedRes] = await Promise.all([
+      supabase
+        .from('subscriptions')
+        .select('id, user_id, plan, status, expires_at, source, created_at')
+        .in('user_id', userIds)
+        .order('created_at', { ascending: false }),
+      // Mavi tik ayrı sorguda: sütun henüz yoksa liste yine yüklensin
+      supabase.from('profiles').select('id, is_verified').in('id', userIds),
+    ]);
+    const verifiedMap: Map<string, boolean> | null = verifiedRes.error
+      ? null
+      : new Map(
+          ((verifiedRes.data ?? []) as { id: string; is_verified: boolean | null }[]).map((r) => [
+            r.id,
+            r.is_verified === true,
+          ])
+        );
 
     const subsByUser: Record<string, { id: string; plan: string; status: string; expires_at: string; source: string }> = {};
     (subs || []).forEach((sub) => {
@@ -78,6 +92,7 @@ export const usersApi = {
         city_id: p.city_id,
         avatar_url: p.avatar_url,
         created_at: p.created_at,
+        is_verified: verifiedMap ? verifiedMap.get(p.id) ?? false : null,
         subscription_id: sub ? sub.id : null,
         subscription_plan: sub ? sub.plan : null,
         subscription_status: sub ? sub.status : null,
@@ -132,6 +147,32 @@ export const usersApi = {
     });
 
     if (error) throw error;
+  },
+
+  // Mavi tik ver / kaldır. Veritabanı tetikleyicisi admin olmayanın değişikliğini sessizce geri alır;
+  // bu yüzden dönen değer kontrol edilir.
+  async setVerified(userId: string, verified: boolean): Promise<void> {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ is_verified: verified })
+      .eq('id', userId)
+      .select('id, is_verified')
+      .maybeSingle();
+
+    if (error) throw new Error('Kaydedilemedi, bağlantıyı kontrol edip tekrar deneyin.');
+    if (!data || (data as { is_verified?: boolean }).is_verified !== verified) {
+      throw new Error('Yetki yok. Çıkış yapıp tekrar giriş yapın.');
+    }
+
+    const { data: { user } } = await supabase.auth.getUser();
+    await supabase.from('admin_logs').insert({
+      admin_id: user?.id ?? null,
+      action: verified ? 'VERIFIED_GRANT' : 'VERIFIED_REVOKE',
+      target_type: 'profiles',
+      target_id: userId,
+      details: { is_verified: verified },
+    });
   },
 
   async grantSubscription(userId: string, plan: 'monthly' | 'yearly', durationDays = 30): Promise<void> {

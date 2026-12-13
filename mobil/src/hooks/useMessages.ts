@@ -37,7 +37,12 @@ const PLACEHOLDER_AUTHOR = 'Kullanıcı';
 /** fetchRoomMessages'taki silinmiş yanıt önizlemesiyle aynı metin. */
 const DELETED_REPLY_PREVIEW = { userName: 'Silinmiş Mesaj', body: 'Bu mesaj silinmiş' };
 
-type AuthorProfile = { authorName: string; authorAvatar: string | null; isPhoneHidden: boolean };
+type AuthorProfile = {
+  authorName: string;
+  authorAvatar: string | null;
+  isPhoneHidden: boolean;
+  isVerified: boolean;
+};
 
 const authorProfileCache = new Map<string, AuthorProfile>();
 const authorProfileInflight = new Map<string, Promise<AuthorProfile | null>>();
@@ -63,7 +68,7 @@ const loadAuthorProfile = (userId: string): Promise<AuthorProfile | null> => {
     try {
       const { data: prof, error } = await supabase
         .from('profiles')
-        .select('first_name, last_name, avatar_url, hide_phone')
+        .select('first_name, last_name, avatar_url, hide_phone, is_verified')
         .eq('id', userId)
         .maybeSingle();
       // Hata ya da satır yoksa yer tutucuyu önbelleğe ALMA: aksi halde kullanıcı oturum boyunca
@@ -78,6 +83,7 @@ const loadAuthorProfile = (userId: string): Promise<AuthorProfile | null> => {
           : PLACEHOLDER_AUTHOR,
         authorAvatar: prof.avatar_url ?? null,
         isPhoneHidden: typeof prof.hide_phone === 'boolean' ? prof.hide_phone : true,
+        isVerified: (prof as { is_verified?: boolean }).is_verified === true,
       };
       authorProfileCache.set(userId, profile);
       return profile;
@@ -99,6 +105,7 @@ const profileFromList = (list: readonly RoomMessage[], userId: string): AuthorPr
     authorName: known.userName,
     authorAvatar: known.userAvatarUrl ?? null,
     isPhoneHidden: known.isUserPhoneHidden ?? true,
+    isVerified: known.isUserVerified === true,
   };
 };
 
@@ -273,6 +280,7 @@ export const useRoomMessages = (roomId: number) => {
             userName: knownProfile?.authorName ?? PLACEHOLDER_AUTHOR,
             userAvatarUrl: knownProfile?.authorAvatar ?? null,
             isUserPhoneHidden: knownProfile?.isPhoneHidden ?? true,
+            isUserVerified: knownProfile?.isVerified ?? false,
             type: newMsg.type ?? 'text',
             body: newMsg.body,
             mediaPath: newMsg.media_key,
@@ -329,6 +337,7 @@ export const useRoomMessages = (roomId: number) => {
                 userName: profile.authorName,
                 userAvatarUrl: profile.authorAvatar,
                 isUserPhoneHidden: profile.isPhoneHidden,
+                isUserVerified: profile.isVerified,
               }));
             });
           }

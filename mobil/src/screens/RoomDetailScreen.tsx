@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   View,
   FlatList,
@@ -36,6 +36,8 @@ import { ChatRoomHeader } from "../components/ChatRoomHeader";
 import { requestPayment } from "../api/subscriptionApi";
 import { PinnedListingsBar } from "../components/PinnedListingsBar";
 import { ChatMessageItem } from "../components/ChatMessageItem";
+import { DateSeparator } from "../components/ui/DateSeparator";
+import { buildDaySeparators, localeFor } from "../utils/messageDates";
 import { ChatInputBar } from "../components/ChatInputBar";
 import { EditMessageSheet } from "../components/ui/EditMessageSheet";
 import { PinListingSheet } from "../components/ui/PinListingSheet";
@@ -638,20 +640,39 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
     setReplyingTo(msg);
   }, []);
 
+  // Her günün ilk mesajının üstüne "Bugün / Dün / 10 Aralık Çarşamba" ayracı
+  const daySeparators = useMemo(
+    () =>
+      buildDaySeparators(
+        messages as RoomMessage[],
+        (m) => m.id,
+        (m) => m.createdAt,
+        t,
+        localeFor(language)
+      ),
+    [messages, t, language]
+  );
+
   const renderMessageItem = useCallback(
-    ({ item }: { item: RoomMessage }) => (
-      <ChatMessageItem
-        message={item}
-        isCurrentUser={item.userId === user?.id}
-        onReply={handleReplyMessage}
-        onPin={handlePin}
-        onReport={handleReport}
-        onDirectMessage={handleDirectMessage}
-        onBlockUser={handleBlockUser}
-        onOptionsPress={handleMessageOptions}
-      />
-    ),
-    [user?.id, handleReplyMessage, handlePin, handleReport, handleDirectMessage, handleBlockUser, handleMessageOptions]
+    ({ item }: { item: RoomMessage }) => {
+      const dayLabel = daySeparators.get(item.id);
+      return (
+        <>
+          {dayLabel ? <DateSeparator label={dayLabel} /> : null}
+          <ChatMessageItem
+            message={item}
+            isCurrentUser={item.userId === user?.id}
+            onReply={handleReplyMessage}
+            onPin={handlePin}
+            onReport={handleReport}
+            onDirectMessage={handleDirectMessage}
+            onBlockUser={handleBlockUser}
+            onOptionsPress={handleMessageOptions}
+          />
+        </>
+      );
+    },
+    [daySeparators, user?.id, handleReplyMessage, handlePin, handleReport, handleDirectMessage, handleBlockUser, handleMessageOptions]
   );
 
   return (

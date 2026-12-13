@@ -310,6 +310,9 @@ export const ar: TranslationStructure = {
     quotaFullHint: 'يمكنك تثبيت إعلان جديد بعد انتهاء صلاحية أحد الإعلانات الحالية.',
   },
   messageItem: {
+    dateToday: 'اليوم',
+    dateYesterday: 'أمس',
+    verified: 'حساب موثّق',
     edited: 'تم التعديل',
     sharedLocation: 'موقع مشارك',
     openInMap: 'افتح في الخريطة',

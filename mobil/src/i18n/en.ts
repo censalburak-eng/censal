@@ -310,6 +310,9 @@ export const en: TranslationStructure = {
     quotaFullHint: 'You can pin a new ad once one of the current ads expires.',
   },
   messageItem: {
+    dateToday: 'Today',
+    dateYesterday: 'Yesterday',
+    verified: 'Verified account',
     edited: 'edited',
     sharedLocation: 'Shared Location',
     openInMap: 'Open in Maps',

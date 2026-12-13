@@ -16,6 +16,7 @@ import { useTheme } from '../../theme';
 import { tokens } from '../../theme/tokens';
 import { useI18n } from '../../i18n';
 import { ImageViewerModal } from './ImageViewerModal';
+import { VerifiedBadge } from './VerifiedBadge';
 
 export type PinnedListingDetailModalProps = {
   visible: boolean;
@@ -438,15 +439,18 @@ export const PinnedListingDetailModal: React.FC<PinnedListingDetailModalProps> =
               </View>
 
               <View style={{ flex: 1, alignItems: isRTL ? 'flex-end' : 'flex-start' }}>
-                <Text
-                  style={{
-                    color: colors.text,
-                    fontSize: tokens.moderateScale(tokens.typography.fontSize.base),
-                    fontWeight: tokens.typography.fontWeight.bold,
-                  }}
-                >
-                  {listing.userName}
-                </Text>
+                <View style={{ flexDirection: rowDirection, alignItems: 'center', gap: 4 }}>
+                  <Text
+                    style={{
+                      color: colors.text,
+                      fontSize: tokens.moderateScale(tokens.typography.fontSize.base),
+                      fontWeight: tokens.typography.fontWeight.bold,
+                    }}
+                  >
+                    {listing.userName}
+                  </Text>
+                  {listing.isVerified ? <VerifiedBadge size={15} /> : null}
+                </View>
                 <View style={{ flexDirection: rowDirection, alignItems: 'center', gap: 4, marginTop: 2 }}>
                   <Ionicons name="time-outline" size={13} color="#D97706" />
                   <Text

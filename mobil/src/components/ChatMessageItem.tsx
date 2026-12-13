@@ -18,6 +18,7 @@ import { useI18n } from "../i18n";
 import { localizeMessagePlaceholder } from "../i18n/placeholders";
 import { ImageViewerModal } from "./ui/ImageViewerModal";
 import { AudioPlayerBubble } from "./ui/AudioPlayerBubble";
+import { VerifiedBadge } from "./ui/VerifiedBadge";
 import { getUserColor } from "../utils/userColors";
 
 type ChatMessageItemProps = {
@@ -318,15 +319,20 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
                 marginBottom: 2,
               }}
             >
-              <Text
-                style={{
-                  color: getUserColor(message.userId || message.userName, isDark),
-                  fontSize: tokens.moderateScale(12),
-                  fontWeight: tokens.typography.fontWeight.bold,
-                }}
-              >
-                {message.userName}
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1 }}>
+                <Text
+                  style={{
+                    color: getUserColor(message.userId || message.userName, isDark),
+                    fontSize: tokens.moderateScale(12),
+                    fontWeight: tokens.typography.fontWeight.bold,
+                    flexShrink: 1,
+                  }}
+                  numberOfLines={1}
+                >
+                  {message.userName}
+                </Text>
+                {message.isUserVerified ? <VerifiedBadge size={tokens.moderateScale(12)} /> : null}
+              </View>
               {message.isUserPhoneHidden && (
                 <Ionicons name="lock-closed" size={10} color={colors.muted} />
               )}
@@ -687,5 +693,6 @@ export const ChatMessageItem = React.memo(
     prev.message.replyToMessage?.userName === next.message.replyToMessage?.userName &&
     prev.message.replyToMessage?.body === next.message.replyToMessage?.body &&
     prev.message.isUserPhoneHidden === next.message.isUserPhoneHidden &&
+    prev.message.isUserVerified === next.message.isUserVerified &&
     prev.isCurrentUser === next.isCurrentUser
 );

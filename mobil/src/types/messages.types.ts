@@ -8,6 +8,8 @@ export type RoomMessage = {
   userAvatarUrl?: string | null;
   userPlateCode?: string;
   isUserPhoneHidden?: boolean;
+  /** Admin panelinden verilen mavi tik (onaylı hesap) */
+  isUserVerified?: boolean;
   phone?: string;
   type: MessageType;
   body: string;
@@ -39,6 +41,8 @@ export type PinnedListing = {
   userName: string;
   userPhone?: string;
   isPhoneHidden?: boolean;
+  /** Admin panelinden verilen mavi tik (onaylı hesap) */
+  isVerified?: boolean;
   avatarUrl?: string | null;
   body: string;
   type?: MessageType;

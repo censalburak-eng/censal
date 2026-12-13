@@ -27,7 +27,19 @@ import {
   RefreshCwIcon,
   PhoneIcon,
   ClockIcon,
+  BadgeCheckIcon,
 } from "lucide-react";
+
+// Uygulamadaki mavi tikle aynı renk
+const VERIFIED_BLUE = "#1D9BF0";
+
+function VerifiedMark() {
+  return (
+    <span title="Mavi tik (onaylı hesap)" className="inline-flex shrink-0">
+      <BadgeCheckIcon className="size-4" style={{ color: VERIFIED_BLUE }} aria-label="Mavi tik" />
+    </span>
+  );
+}
 
 export function UsersTab() {
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -39,6 +51,8 @@ export function UsersTab() {
     isLoadingMore,
     toggleBan,
     isTogglingBan,
+    setVerified,
+    isSettingVerified,
     grantSubscription,
     isGranting,
     extendSubscription,
@@ -116,7 +130,7 @@ export function UsersTab() {
           <div>
             <CardTitle className="text-xl">4. Kullanıcı Yönetimi</CardTitle>
             <CardDescription>
-              Üye arama ve hesap banlama / kaldırma işlemleri.
+              Üye arama, hesap banlama / kaldırma ve mavi tik (onaylı hesap) işlemleri.
               {typeof totalCount === "number" && (
                 <span className="block pt-1 text-xs">
                   {searchTerm.trim() ? "Eşleşen" : "Toplam"} {totalCount} kullanıcı · {users.length} gösteriliyor
@@ -163,6 +177,7 @@ export function UsersTab() {
                           <div className="min-w-0">
                             <div className="font-semibold text-foreground flex items-center gap-1.5 flex-wrap">
                               <span className="truncate">{fullName}</span>
+                              {user.is_verified && <VerifiedMark />}
                               {user.role === "admin" && (
                                 <Badge variant="outline" className="text-[10px] py-0 px-1 border-primary text-primary">
                                   ADMIN
@@ -262,6 +277,19 @@ export function UsersTab() {
                           Abonelik
                         </Button>
 
+                        {user.is_verified !== null && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setVerified({ userId: user.id, verified: !user.is_verified })}
+                            disabled={isSettingVerified}
+                            className="w-full text-xs h-9"
+                          >
+                            <BadgeCheckIcon className="size-3.5 me-1.5" style={{ color: VERIFIED_BLUE }} />
+                            {user.is_verified ? "Mavi Tiki Kaldır" : "Mavi Tik Ver"}
+                          </Button>
+                        )}
+
                         {user.subscription_id && (
                           <Button
                             size="sm"
@@ -311,6 +339,7 @@ export function UsersTab() {
                               <div>
                                 <div className="font-medium text-foreground flex items-center gap-1.5">
                                   {fullName}
+                                  {user.is_verified && <VerifiedMark />}
                                   {user.role === "admin" && (
                                     <Badge variant="outline" className="text-[10px] py-0 px-1 border-primary text-primary">
                                       ADMIN
@@ -403,6 +432,21 @@ export function UsersTab() {
                                 <CrownIcon className="size-3.5 me-1 text-amber-500" />
                                 Abonelik Tanımla
                               </Button>
+
+                              {/* Mavi Tik Ver / Kaldır */}
+                              {user.is_verified !== null && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setVerified({ userId: user.id, verified: !user.is_verified })}
+                                  disabled={isSettingVerified}
+                                  className="text-xs"
+                                  title={user.is_verified ? "Mavi tiki kaldır" : "Mavi tik ver"}
+                                >
+                                  <BadgeCheckIcon className="size-3.5 me-1" style={{ color: VERIFIED_BLUE }} />
+                                  {user.is_verified ? "Tiki Kaldır" : "Mavi Tik"}
+                                </Button>
+                              )}
 
                               {/* Abonelik Süresini Uzat */}
                               {user.subscription_id && (

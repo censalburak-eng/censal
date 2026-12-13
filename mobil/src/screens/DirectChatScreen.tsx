@@ -32,6 +32,8 @@ import { useModal } from '../hooks/useModal';
 import { DirectMessage } from '../types/directMessages.types';
 import { MessageType } from '../types/messages.types';
 import { DirectMessageItem } from '../components/DirectMessageItem';
+import { DateSeparator } from '../components/ui/DateSeparator';
+import { buildDaySeparators, localeFor } from '../utils/messageDates';
 import { DirectChatHeader } from '../components/DirectChatHeader';
 import { ChatInputBar, ChatReplyTarget } from '../components/ChatInputBar';
 import { AppModal, AppButton, LoadingView, ErrorView, EmptyView, ModalAction } from '../components/ui';
@@ -534,19 +536,36 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
     return item?.id ? String(item.id) : `dm_msg_${index}`;
   }, []);
 
+  // Her günün ilk mesajının üstüne "Bugün / Dün / 10 Aralık Çarşamba" ayracı
+  const daySeparators = useMemo(
+    () =>
+      buildDaySeparators(
+        Array.isArray(messages) ? (messages as DirectMessage[]) : [],
+        (m) => String(m.id),
+        (m) => m.created_at,
+        t,
+        localeFor(language)
+      ),
+    [messages, t, language]
+  );
+
   const renderMessageItem = useCallback(
     ({ item }: { item: DirectMessage }) => {
       if (!item) return null;
+      const dayLabel = item.id ? daySeparators.get(String(item.id)) : undefined;
       return (
-        <DirectMessageItem
-          item={item}
-          isMe={item.sender_id === user?.id}
-          onReply={handleReply}
-          onOptionsPress={handleMessageOptions}
-        />
+        <>
+          {dayLabel ? <DateSeparator label={dayLabel} /> : null}
+          <DirectMessageItem
+            item={item}
+            isMe={item.sender_id === user?.id}
+            onReply={handleReply}
+            onOptionsPress={handleMessageOptions}
+          />
+        </>
       );
     },
-    [user?.id, handleReply, handleMessageOptions]
+    [daySeparators, user?.id, handleReply, handleMessageOptions]
   );
 
   return (
@@ -565,6 +584,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
           initials={initials}
           avatarUrl={otherUser?.avatar_url}
           isBlockedByMe={isBlockedByMe}
+          isVerified={otherUser?.is_verified === true}
           isOnline={presence.isOnline}
           statusText={presence.statusText}
           // Bildirimden açılıp geçmiş yoksa geri tuşu boşa düşmesin, anasayfaya dönsün

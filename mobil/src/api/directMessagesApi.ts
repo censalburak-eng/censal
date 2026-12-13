@@ -136,7 +136,7 @@ const getCachedProfiles = async (userIds: string[]): Promise<Map<string, any>> =
   if (missingIds.length > 0) {
     const { data: freshProfiles } = await supabase
       .from('profiles')
-      .select('id, first_name, last_name, avatar_url, city_id, hide_phone, last_seen_at')
+      .select('id, first_name, last_name, avatar_url, city_id, hide_phone, last_seen_at, is_verified')
       .in('id', missingIds);
 
     if (freshProfiles) {
@@ -263,6 +263,7 @@ const _doFetchConversations = async (
           hide_phone: profile.hide_phone,
           plate_code: plateCode,
           last_seen_at: profile.last_seen_at,
+          is_verified: profile.is_verified === true,
         }
         : undefined,
     };
@@ -307,6 +308,7 @@ export const fetchConversationById = async (
         hide_phone: profile.hide_phone,
         plate_code: plateCode,
         last_seen_at: profile.last_seen_at,
+        is_verified: profile.is_verified === true,
       }
       : undefined,
   };

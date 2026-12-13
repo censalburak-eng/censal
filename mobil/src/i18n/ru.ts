@@ -310,6 +310,9 @@ export const ru: TranslationStructure = {
     quotaFullHint: 'Вы сможете закрепить объявление, когда истечет срок одного из текущих.',
   },
   messageItem: {
+    dateToday: 'Сегодня',
+    dateYesterday: 'Вчера',
+    verified: 'Подтверждённый аккаунт',
     edited: 'изменено',
     sharedLocation: 'Геолокация',
     openInMap: 'Открыть на карте',

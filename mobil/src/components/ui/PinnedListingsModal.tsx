@@ -13,6 +13,7 @@ import { PinnedListing } from '../../types/messages.types';
 import { useTheme } from '../../theme';
 import { tokens } from '../../theme/tokens';
 import { useI18n } from '../../i18n';
+import { VerifiedBadge } from './VerifiedBadge';
 
 export type PinnedListingsModalProps = {
   visible: boolean;
@@ -373,6 +374,7 @@ export const PinnedListingsModal: React.FC<PinnedListingsModalProps> = ({
                       >
                         {item.userName}
                       </Text>
+                      {item.isVerified ? <VerifiedBadge size={13} /> : null}
                     </View>
 
                     <View

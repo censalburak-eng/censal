@@ -35,6 +35,7 @@ import {
   KeyRoundIcon,
   CreditCardIcon,
   XCircleIcon,
+  BadgeCheckIcon,
 } from "lucide-react";
 import { CITY_MAP } from "@/lib/cities";
 import type { AdminLog } from "@/api/logsApi";
@@ -55,6 +56,21 @@ function formatPhone(phone: string | null | undefined): string {
 // İnsan dilinde eylem bilgileri
 function getActionMeta(action: string) {
   const act = action.toUpperCase();
+
+  if (act === "VERIFIED_GRANT") {
+    return {
+      title: "Mavi Tik Verildi",
+      badgeClass: "bg-sky-600 hover:bg-sky-700 text-white",
+      icon: <BadgeCheckIcon className="size-3.5" />,
+    };
+  }
+  if (act === "VERIFIED_REVOKE") {
+    return {
+      title: "Mavi Tik Kaldırıldı",
+      badgeClass: "bg-slate-700 hover:bg-slate-800 text-white",
+      icon: <BadgeCheckIcon className="size-3.5" />,
+    };
+  }
 
   if (act.includes("APPROVE_PAYMENT") || act.includes("PAYMENT_APPROVE")) {
     return {

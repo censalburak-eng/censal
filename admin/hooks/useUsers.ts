@@ -51,6 +51,19 @@ export function useUsers(search?: string) {
     },
   });
 
+  const setVerifiedMutation = useMutation({
+    mutationFn: ({ userId, verified }: { userId: string; verified: boolean }) =>
+      usersApi.setVerified(userId, verified),
+    onSuccess: (_, { verified }) => {
+      queryClient.invalidateQueries({ queryKey: userKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['admin_logs'] });
+      toast.success(verified ? 'Mavi tik verildi' : 'Mavi tik kaldırıldı');
+    },
+    onError: (err: Error) => {
+      toast.error('Mavi tik değiştirilemedi. ' + err.message);
+    },
+  });
+
   const grantSubscriptionMutation = useMutation({
     mutationFn: ({
       userId,
@@ -121,6 +134,8 @@ export function useUsers(search?: string) {
     error: query.error,
     toggleBan: toggleBanMutation.mutate,
     isTogglingBan: toggleBanMutation.isPending,
+    setVerified: setVerifiedMutation.mutate,
+    isSettingVerified: setVerifiedMutation.isPending,
     grantSubscription: grantSubscriptionMutation.mutate,
     isGranting: grantSubscriptionMutation.isPending,
     extendSubscription: extendSubscriptionMutation.mutate,

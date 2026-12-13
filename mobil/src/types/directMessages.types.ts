@@ -30,6 +30,8 @@ export type Conversation = {
     plate_code?: string;
     hide_phone?: boolean;
     last_seen_at?: string | null;
+    /** Admin panelinden verilen mavi tik */
+    is_verified?: boolean;
   };
   lastMessageSnippet?: string;
   unreadCount?: number;
