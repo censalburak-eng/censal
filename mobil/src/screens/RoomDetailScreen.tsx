@@ -811,8 +811,6 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               onScroll={onListScroll}
               onScrollBeginDrag={onListScrollBeginDrag}
-              onScrollEndDrag={floatingDay.onScrollEndDrag}
-              onMomentumScrollEnd={floatingDay.onMomentumScrollEnd}
               viewabilityConfig={floatingDay.viewabilityConfig}
               onViewableItemsChanged={floatingDay.onViewableItemsChanged}
               scrollEventThrottle={50}

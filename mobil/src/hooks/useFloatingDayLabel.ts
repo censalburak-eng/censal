@@ -3,8 +3,6 @@ import { Animated, type NativeScrollEvent, type NativeSyntheticEvent, type ViewT
 import type { Language, TranslationStructure as Translations } from "../i18n/types";
 import { buildDayLabels, localeFor } from "../utils/messageDates";
 
-/** Kaydırma bittikten bu kadar sonra balon kaybolur. */
-const HIDE_AFTER_MS = 1000;
 /**
  * Listenin en üstündeyken (ilk günün ayracı ekrandayken) balon gösterilmez,
  * yoksa aynı tarih alt alta iki kez görünür. Başlık + ilk ayraç yüksekliği kadar.
@@ -12,10 +10,9 @@ const HIDE_AFTER_MS = 1000;
 const TOP_ZONE_PX = 90;
 
 /**
- * Sohbet listesinde kaydırırken üstte çıkan tarih balonu.
- * Ekranda en üstteki mesajın gününü gösterir; sadece kullanıcı parmakla kaydırınca görünür,
- * kaydırma bitince kısa süre sonra kaybolur. Programla yapılan kaydırmalarda (açılış,
- * "en alta git") çıkmaz.
+ * Sohbet listesinde üstte duran tarih balonu: ekranda en üstteki mesajın gününü gösterir.
+ * Kullanıcı ilk kez parmakla kaydırınca görünür (açılıştaki programlı kaydırmada çıkmaz),
+ * sonra açık kalır; sadece listenin en üstünde gizlenir.
  */
 export function useFloatingDayLabel<T>(params: {
   items: T[];
@@ -41,40 +38,21 @@ export function useFloatingDayLabel<T>(params: {
   const opacity = useRef(new Animated.Value(0)).current;
   const topIdRef = useRef<string | null>(null);
 
-  // Görünürlük: kullanıcı kaydırıyor (active) VE listenin en üstünde değiliz
-  const activeRef = useRef(false);
-  const draggingRef = useRef(false);
+  const startedRef = useRef(false);
   const atTopRef = useRef(false);
   const shownRef = useRef(false);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const applyVisibility = useCallback(() => {
-    const want = activeRef.current && !atTopRef.current;
+    const want = startedRef.current && !atTopRef.current;
     if (want === shownRef.current) return;
     shownRef.current = want;
     opacity.stopAnimation();
     Animated.timing(opacity, {
       toValue: want ? 1 : 0,
-      duration: want ? 120 : 200,
+      duration: want ? 120 : 150,
       useNativeDriver: true,
     }).start();
   }, [opacity]);
-
-  const clearHide = useCallback(() => {
-    if (hideTimer.current) {
-      clearTimeout(hideTimer.current);
-      hideTimer.current = null;
-    }
-  }, []);
-
-  const scheduleHide = useCallback(() => {
-    clearHide();
-    hideTimer.current = setTimeout(() => {
-      hideTimer.current = null;
-      activeRef.current = false;
-      applyVisibility();
-    }, HIDE_AFTER_MS);
-  }, [applyVisibility, clearHide]);
 
   // FlatList bu iki değerin sonradan değişmesine izin vermiyor: ref ile sabit tutulur
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 1 }).current;
@@ -99,45 +77,20 @@ export function useFloatingDayLabel<T>(params: {
   }, [labels]);
 
   const onScrollBeginDrag = useCallback(() => {
-    draggingRef.current = true;
-    activeRef.current = true;
-    clearHide();
+    if (startedRef.current) return;
+    startedRef.current = true;
     applyVisibility();
-  }, [applyVisibility, clearHide]);
-
-  const onScrollEndDrag = useCallback(() => {
-    draggingRef.current = false;
-    if (activeRef.current) scheduleHide();
-  }, [scheduleHide]);
-
-  const onMomentumScrollEnd = useCallback(() => {
-    if (activeRef.current && !draggingRef.current) scheduleHide();
-  }, [scheduleHide]);
+  }, [applyVisibility]);
 
   const onScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const atTop = e.nativeEvent.contentOffset.y < TOP_ZONE_PX;
-      if (atTop !== atTopRef.current) {
-        atTopRef.current = atTop;
-        applyVisibility();
-      }
-      // Parmak bırakıldıktan sonraki süzülme: her olayda süre baştan başlar,
-      // süzülme bitince (onMomentumScrollEnd gelmese bile) balon kaybolur
-      if (activeRef.current && !draggingRef.current) scheduleHide();
+      if (atTop === atTopRef.current) return;
+      atTopRef.current = atTop;
+      applyVisibility();
     },
-    [applyVisibility, scheduleHide]
+    [applyVisibility]
   );
 
-  useEffect(() => clearHide, [clearHide]);
-
-  return {
-    label,
-    opacity,
-    viewabilityConfig,
-    onViewableItemsChanged,
-    onScroll,
-    onScrollBeginDrag,
-    onScrollEndDrag,
-    onMomentumScrollEnd,
-  };
+  return { label, opacity, viewabilityConfig, onViewableItemsChanged, onScroll, onScrollBeginDrag };
 }
