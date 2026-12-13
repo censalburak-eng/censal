@@ -374,7 +374,7 @@ export const PinnedListingsModal: React.FC<PinnedListingsModalProps> = ({
                       >
                         {item.userName}
                       </Text>
-                      {item.isVerified ? <VerifiedBadge size={13} /> : null}
+                      {item.isVerified ? <VerifiedBadge size={15} /> : null}
                     </View>
 
                     <View

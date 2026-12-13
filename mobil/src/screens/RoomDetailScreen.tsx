@@ -7,6 +7,8 @@ import {
   StatusBar,
   Linking,
   ActivityIndicator,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -36,8 +38,9 @@ import { ChatRoomHeader } from "../components/ChatRoomHeader";
 import { requestPayment } from "../api/subscriptionApi";
 import { PinnedListingsBar } from "../components/PinnedListingsBar";
 import { ChatMessageItem } from "../components/ChatMessageItem";
-import { DateSeparator } from "../components/ui/DateSeparator";
+import { DateSeparator, FloatingDateLabel } from "../components/ui/DateSeparator";
 import { buildDaySeparators, localeFor } from "../utils/messageDates";
+import { useFloatingDayLabel } from "../hooks/useFloatingDayLabel";
 import { ChatInputBar } from "../components/ChatInputBar";
 import { EditMessageSheet } from "../components/ui/EditMessageSheet";
 import { PinListingSheet } from "../components/ui/PinListingSheet";
@@ -653,6 +656,26 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
     [messages, t, language]
   );
 
+  // Kaydırırken üstte çıkan tarih balonu
+  const floatingDay = useFloatingDayLabel<RoomMessage>({
+    items: messages as RoomMessage[],
+    getId: (m) => m.id,
+    getDate: (m) => m.createdAt,
+    t,
+    language,
+  });
+  const onListScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      handleListScroll(e);
+      floatingDay.onScroll();
+    },
+    [handleListScroll, floatingDay.onScroll]
+  );
+  const onListScrollBeginDrag = useCallback(() => {
+    handleListScrollBeginDrag();
+    floatingDay.onScrollBeginDrag();
+  }, [handleListScrollBeginDrag, floatingDay.onScrollBeginDrag]);
+
   const renderMessageItem = useCallback(
     ({ item }: { item: RoomMessage }) => {
       const dayLabel = daySeparators.get(item.id);
@@ -786,8 +809,10 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
               keyboardDismissMode="on-drag"
               // Üste eski sayfa eklenince görünen mesaj yerinde kalsın
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-              onScroll={handleListScroll}
-              onScrollBeginDrag={handleListScrollBeginDrag}
+              onScroll={onListScroll}
+              onScrollBeginDrag={onListScrollBeginDrag}
+              viewabilityConfig={floatingDay.viewabilityConfig}
+              onViewableItemsChanged={floatingDay.onViewableItemsChanged}
               scrollEventThrottle={50}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               onContentSizeChange={handleListContentSizeChange}
@@ -806,6 +831,7 @@ export const RoomDetailScreen: React.FC<RoomDetailScreenProps> = ({ roomId }) =>
                 <EmptyView icon="chatbubbles-outline" title={t.chat.emptyRoomSubtitle} />
               }
             />
+            <FloatingDateLabel label={floatingDay.label} opacity={floatingDay.opacity} />
             <JumpToLatestButton visible={showJumpToLatest} onPress={jumpToLatest} />
           </View>
         )}

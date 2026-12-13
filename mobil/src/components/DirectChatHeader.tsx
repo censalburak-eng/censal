@@ -129,7 +129,7 @@ export const DirectChatHeader: React.FC<DirectChatHeaderProps> = ({
             >
               {fullName}
             </Text>
-            {isVerified ? <VerifiedBadge size={tokens.moderateScale(15)} /> : null}
+            {isVerified ? <VerifiedBadge size={tokens.moderateScale(17)} /> : null}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
             {isOnline && (

@@ -47,6 +47,35 @@ export const formatDayLabel = (
 };
 
 /**
+ * Her mesajın id'sine kendi gününün etiketini eşler (kaydırırken üstte çıkan tarih balonu için).
+ * Aynı gün için etiket bir kez hesaplanır.
+ */
+export const buildDayLabels = <T,>(
+  items: T[],
+  getId: (item: T) => string,
+  getDate: (item: T) => string | null | undefined,
+  t: Translations,
+  locale: string
+): Map<string, string> => {
+  const result = new Map<string, string>();
+  const byDay = new Map<string, string>();
+  const now = new Date();
+  for (const item of items) {
+    if (!item) continue;
+    const d = parseMessageDate(getDate(item));
+    if (!d) continue;
+    const key = dayKey(d);
+    let label = byDay.get(key);
+    if (label === undefined) {
+      label = formatDayLabel(d, t, locale, now);
+      byDay.set(key, label);
+    }
+    result.set(getId(item), label);
+  }
+  return result;
+};
+
+/**
  * Eskiden yeniye sıralı mesaj listesinde, her günün ilk mesajının id'sine o günün etiketini eşler.
  * Liste ekranı bu etiketi mesajın üstüne ayraç olarak çizer.
  */

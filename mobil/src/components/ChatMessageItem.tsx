@@ -331,7 +331,7 @@ const ChatMessageItemComponent: React.FC<ChatMessageItemProps> = ({
                 >
                   {message.userName}
                 </Text>
-                {message.isUserVerified ? <VerifiedBadge size={tokens.moderateScale(12)} /> : null}
+                {message.isUserVerified ? <VerifiedBadge size={tokens.moderateScale(14)} /> : null}
               </View>
               {message.isUserPhoneHidden && (
                 <Ionicons name="lock-closed" size={10} color={colors.muted} />

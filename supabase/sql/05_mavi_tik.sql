@@ -5,7 +5,7 @@
 -- (hata vermez, uygulamanın profil kaydı bozulmaz).
 -- Tek transaction. Geri almak için: 05_geri_al.sql
 --
--- UYGULANMADI (hazır). Uygulama sırası: önce bu SQL, sonra yeni uygulama sürümü.
+-- UYGULANDI 2026-12-13 (yedek: censal_yedek.profiles_05_mavi_tik, 295 satır).
 
 begin;
 

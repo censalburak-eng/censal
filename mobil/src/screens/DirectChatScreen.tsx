@@ -8,6 +8,8 @@ import {
   StatusBar,
   Linking,
   ActivityIndicator,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -32,8 +34,9 @@ import { useModal } from '../hooks/useModal';
 import { DirectMessage } from '../types/directMessages.types';
 import { MessageType } from '../types/messages.types';
 import { DirectMessageItem } from '../components/DirectMessageItem';
-import { DateSeparator } from '../components/ui/DateSeparator';
+import { DateSeparator, FloatingDateLabel } from '../components/ui/DateSeparator';
 import { buildDaySeparators, localeFor } from '../utils/messageDates';
+import { useFloatingDayLabel } from '../hooks/useFloatingDayLabel';
 import { DirectChatHeader } from '../components/DirectChatHeader';
 import { ChatInputBar, ChatReplyTarget } from '../components/ChatInputBar';
 import { AppModal, AppButton, LoadingView, ErrorView, EmptyView, ModalAction } from '../components/ui';
@@ -549,6 +552,26 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
     [messages, t, language]
   );
 
+  // Kaydırırken üstte çıkan tarih balonu
+  const floatingDay = useFloatingDayLabel<DirectMessage>({
+    items: Array.isArray(messages) ? (messages as DirectMessage[]) : [],
+    getId: (m) => String(m.id),
+    getDate: (m) => m.created_at,
+    t,
+    language,
+  });
+  const onListScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      handleListScroll(e);
+      floatingDay.onScroll();
+    },
+    [handleListScroll, floatingDay.onScroll]
+  );
+  const onListScrollBeginDrag = useCallback(() => {
+    handleListScrollBeginDrag();
+    floatingDay.onScrollBeginDrag();
+  }, [handleListScrollBeginDrag, floatingDay.onScrollBeginDrag]);
+
   const renderMessageItem = useCallback(
     ({ item }: { item: DirectMessage }) => {
       if (!item) return null;
@@ -616,8 +639,10 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
               keyboardDismissMode="on-drag"
               // Üste eski sayfa eklenince görünen mesaj yerinde kalsın
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-              onScroll={handleListScroll}
-              onScrollBeginDrag={handleListScrollBeginDrag}
+              onScroll={onListScroll}
+              onScrollBeginDrag={onListScrollBeginDrag}
+              viewabilityConfig={floatingDay.viewabilityConfig}
+              onViewableItemsChanged={floatingDay.onViewableItemsChanged}
               scrollEventThrottle={50}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               onContentSizeChange={handleListContentSizeChange}
@@ -640,6 +665,7 @@ export const DirectChatScreen: React.FC<DirectChatScreenProps> = ({ conversation
                 />
               }
             />
+            <FloatingDateLabel label={floatingDay.label} opacity={floatingDay.opacity} />
             <JumpToLatestButton visible={showJumpToLatest} onPress={jumpToLatest} />
           </View>
         )}

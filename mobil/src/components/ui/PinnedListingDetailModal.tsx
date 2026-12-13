@@ -449,7 +449,7 @@ export const PinnedListingDetailModal: React.FC<PinnedListingDetailModalProps> =
                   >
                     {listing.userName}
                   </Text>
-                  {listing.isVerified ? <VerifiedBadge size={15} /> : null}
+                  {listing.isVerified ? <VerifiedBadge size={17} /> : null}
                 </View>
                 <View style={{ flexDirection: rowDirection, alignItems: 'center', gap: 4, marginTop: 2 }}>
                   <Ionicons name="time-outline" size={13} color="#D97706" />
