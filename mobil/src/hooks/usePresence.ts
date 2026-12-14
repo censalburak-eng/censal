@@ -160,14 +160,16 @@ export const usePresenceConnection = (userId?: string) => {
     me.key = userId || getGuestKey();
     createGlobalChannel(me.key);
 
-    touchLastSeen();
-    const interval = setInterval(() => {
-      touchLastSeen();
-    }, 60_000);
+    // Son görülme sadece giriş yapmış kullanıcı için; konukken RPC yetki hatası verir.
+    const touch = () => {
+      if (userId) touchLastSeen();
+    };
+    touch();
+    const interval = setInterval(touch, 60_000);
 
     const sub = AppState.addEventListener('change', async (s) => {
       if (s === 'active') {
-        touchLastSeen();
+        touch();
         if (!globalPresenceChannel || globalPresenceChannel.state === 'closed' || globalPresenceChannel.state === 'errored') {
           createGlobalChannel(me.key);
         } else {
