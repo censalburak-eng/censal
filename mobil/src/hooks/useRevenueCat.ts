@@ -21,6 +21,7 @@ import {
   presentRevenueCatPaywall,
   presentPaywallIfNeeded as executePresentPaywallIfNeeded,
   presentCustomerCenter as executePresentCustomerCenter,
+  prepareRevenueCatForUser,
 } from '../lib/purchases';
 import { useAuth } from './useAuth';
 import { syncRevenueCatSubscription } from '../api/subscriptionApi';
@@ -116,12 +117,17 @@ export const useRevenueCat = (): UseRevenueCatResult => {
         setIsLoading(true);
       }
 
-      const fetchPromise = Promise.all([
-        getCustomerInfo(),
-        getOfferings(),
-        getPinStoreProduct(),
-        getSubscriptionStoreProducts(),
-      ]);
+      // SDK bu kullanıcıyla başlamadan / bu kullanıcıya geçmeden veri çekme: aksi halde
+      // ürünler boş gelir ya da önceki hesabın satın alma bilgisi gösterilir
+      const fetchPromise = (currentUserId ? prepareRevenueCatForUser(currentUserId) : Promise.resolve()).then(() =>
+        Promise.all([
+          // Çıkış yapılmışken SDK son kullanıcıda kalıyor; onun bilgisini gösterme
+          currentUserId ? getCustomerInfo() : Promise.resolve(null),
+          getOfferings(),
+          getPinStoreProduct(),
+          getSubscriptionStoreProducts(),
+        ])
+      );
       const timeoutPromise = new Promise<[null, null, null, { monthlyProduct: null; yearlyProduct: null }]>((resolve) =>
         setTimeout(() => resolve([null, null, null, { monthlyProduct: null, yearlyProduct: null }]), 5000)
       );
@@ -184,6 +190,8 @@ export const useRevenueCat = (): UseRevenueCatResult => {
 
     // Listen to real-time subscription changes (renewals, cancellations, etc.)
     const listener = (info: CustomerInfo) => {
+      // Çıkış yapılmışken SDK son kullanıcıda kalıyor; onun güncellemesini gösterme
+      if (!user?.id) return;
       cachedCustomerInfo = info;
       setCustomerInfo(info);
       if (user?.id && hasCensalProEntitlement(info)) {

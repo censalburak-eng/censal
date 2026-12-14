@@ -161,6 +161,8 @@ export type TranslationStructure = {
     purchaseFailed: string;
     storeUnavailable: string;
     purchaseNotVerified: string;
+    otherAccount: string;
+    paymentPending: string;
     termsNotice: string;
     paymentNotice: string;
     lockedRoomNotice: string;
@@ -467,6 +469,8 @@ export type TranslationStructure = {
     successMessage: string;
     pendingMessage: string;
     restoreNotFound: string;
+    otherAccount: string;
+    paymentPending: string;
     unavailable: string;
     failed: string;
   };

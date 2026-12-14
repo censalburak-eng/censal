@@ -59,6 +59,12 @@ export const initializeRevenueCat = async (userId?: string): Promise<void> => {
     return;
   }
 
+  // Giriş yapılmadan SDK başlatılmaz: anonim RevenueCat kullanıcısı oluşursa telefondaki
+  // Google alımları ona taşınabiliyor (tik / abonelik gerçek hesaptan kopuyor).
+  if (!userId && !initPromise) {
+    return;
+  }
+
   if (initPromise) {
     await initPromise;
     if (userId) {
@@ -95,29 +101,87 @@ export const initializeRevenueCat = async (userId?: string): Promise<void> => {
 /**
  * Associates purchases with your app's user ID (e.g. Supabase user UUID).
  */
+let identifyPromise: Promise<CustomerInfo | null> | null = null;
+
 export const identifyRevenueCatUser = async (userId: string): Promise<CustomerInfo | null> => {
   if (Platform.OS === 'web' || !isConfigured) return null;
 
+  const p = (async () => {
+    try {
+      const { customerInfo } = await Purchases.logIn(userId);
+      return customerInfo;
+    } catch (error) {
+      console.error('[RevenueCat] Error identifying user:', error);
+      return null;
+    }
+  })();
+  identifyPromise = p;
   try {
-    const { customerInfo } = await Purchases.logIn(userId);
-    return customerInfo;
+    return await p;
+  } finally {
+    if (identifyPromise === p) identifyPromise = null;
+  }
+};
+
+// Başlatma ya da hesap değişimi (logIn) sürüyorsa bitmesini bekle: alım / geri yükleme /
+// müşteri bilgisi yanlış (önceki) kullanıcıya gitmesin.
+const waitForIdentity = async (): Promise<void> => {
+  if (initPromise) await initPromise;
+  if (identifyPromise) await identifyPromise;
+};
+
+/**
+ * SDK'yı bu kullanıcı için hazırlar: başlatılmadıysa bu kullanıcıyla başlatır, başka bir
+ * kullanıcıdaysa bu kullanıcıya geçirir. Ekranlar mağaza verisini çekmeden önce çağırır
+ * (alt bileşenlerin effect'leri _layout'taki başlatmadan önce çalışabiliyor).
+ */
+export const prepareRevenueCatForUser = async (userId: string): Promise<void> => {
+  if (Platform.OS !== 'android' || !REVENUECAT_CONFIG.apiKey) return;
+  if (!isConfigured) {
+    await initializeRevenueCat(userId);
+    return;
+  }
+  await waitForIdentity();
+  try {
+    if ((await Purchases.getAppUserID()) !== userId) {
+      await identifyRevenueCatUser(userId);
+    }
   } catch (error) {
-    console.error('[RevenueCat] Error identifying user:', error);
-    return null;
+    console.error('[RevenueCat] Error preparing user:', error);
   }
 };
 
 /**
- * Clears the user identity on logout.
+ * Çıkışta RevenueCat kimliği bilerek anonime çevrilmez (Purchases.logOut çağrılmaz).
+ * logOut anonim bir kullanıcı oluşturuyor ve SDK telefondaki Google alımlarını ona
+ * taşıyabiliyordu; bu da satın alınmış tiki / aboneliği gerçek hesaptan koparıyordu.
+ * Bir sonraki girişte Purchases.logIn(yeni kullanıcı) kimliği zaten değiştirir; arada
+ * satın alma ekranları giriş gerektirdiği için kimse eski kimlikle alım yapamaz.
  */
 export const logoutRevenueCatUser = async (): Promise<CustomerInfo | null> => {
-  if (Platform.OS === 'web' || !isConfigured) return null;
+  return null;
+};
 
-  try {
-    return await Purchases.logOut();
-  } catch (error) {
-    console.error('[RevenueCat] Error during logout:', error);
-    return null;
+/**
+ * Satın alma / geri yükleme hatasını ekranda doğru mesajı göstermek için sınıflandırır.
+ * - already_owned: Bu Google hesabı ürüne zaten sahip (Google "zaten satın alındı" dedi)
+ * - other_account: Alım başka bir Censal hesabına bağlı (RevenueCat "ilk alan hesapta kalsın")
+ * - pending: Ödeme onay bekliyor (ör. yavaş kart)
+ */
+export type PurchaseErrorKind = 'already_owned' | 'other_account' | 'pending' | 'other';
+
+export const getPurchaseErrorKind = (error: PurchasesError | null | undefined): PurchaseErrorKind | null => {
+  if (!error) return null;
+  switch (error.code) {
+    case PURCHASES_ERROR_CODE.PRODUCT_ALREADY_PURCHASED_ERROR:
+      return 'already_owned';
+    case PURCHASES_ERROR_CODE.RECEIPT_ALREADY_IN_USE_ERROR:
+    case PURCHASES_ERROR_CODE.RECEIPT_IN_USE_BY_OTHER_SUBSCRIBER_ERROR:
+      return 'other_account';
+    case PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR:
+      return 'pending';
+    default:
+      return 'other';
   }
 };
 
@@ -147,7 +211,9 @@ export const hasBlueTickPurchase = (customerInfo: CustomerInfo | null | undefine
  * Fetches the latest CustomerInfo from RevenueCat.
  */
 export const getCustomerInfo = async (): Promise<CustomerInfo | null> => {
-  if (Platform.OS === 'web' || !isConfigured) return null;
+  if (Platform.OS === 'web') return null;
+  await waitForIdentity();
+  if (!isConfigured) return null;
 
   try {
     return await Purchases.getCustomerInfo();
@@ -284,6 +350,7 @@ export const getBlueTickStoreProduct = async (): Promise<PurchasesStoreProduct |
 export const purchaseStoreProduct = async (
   product: PurchasesStoreProduct
 ): Promise<{ customerInfo: CustomerInfo | null; userCancelled: boolean; error?: PurchasesError }> => {
+  if (Platform.OS !== 'web') await waitForIdentity();
   if (Platform.OS === 'web' || !isConfigured) {
     return { customerInfo: null, userCancelled: false };
   }
@@ -308,6 +375,7 @@ export const purchaseStoreProduct = async (
 export const purchasePackage = async (
   pkg: PurchasesPackage
 ): Promise<{ customerInfo: CustomerInfo | null; userCancelled: boolean; error?: PurchasesError }> => {
+  if (Platform.OS !== 'web') await waitForIdentity();
   if (Platform.OS === 'web' || !isConfigured) {
     return { customerInfo: null, userCancelled: false };
   }
@@ -333,6 +401,7 @@ export const restorePurchases = async (): Promise<{
   hasCensalPro: boolean;
   error?: PurchasesError;
 }> => {
+  if (Platform.OS !== 'web') await waitForIdentity();
   if (Platform.OS === 'web' || !isConfigured) {
     return { customerInfo: null, hasCensalPro: false };
   }

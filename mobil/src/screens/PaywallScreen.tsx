@@ -18,6 +18,7 @@ import { AppModal } from '../components/ui/AppModal';
 import { LegalTermsModal, LegalTab } from '../components/LegalTermsModal';
 import { SubscriptionPlan } from '../types/settings.types';
 import { requestPayment, getUserPendingPaymentRequest, subscriptionKeys } from '../api/subscriptionApi';
+import { getPurchaseErrorKind } from '../lib/purchases';
 
 export const PaywallScreen: React.FC = () => {
   const router = useRouter();
@@ -115,8 +116,22 @@ export const PaywallScreen: React.FC = () => {
         }
 
         if (!result.success) {
-          // Hata yoksa ödeme alınmış ama yetki henüz doğrulanamamış olabilir
-          throw new Error(result.error?.message ?? t.paywall.purchaseNotVerified);
+          const kind = getPurchaseErrorKind(result.error);
+          if (kind === 'already_owned') {
+            // Bu Google hesabında abonelik zaten var: bu Censal hesabına aitse geri yükle,
+            // başka bir Censal hesabına aitse (RevenueCat ilk alan hesapta tutuyor) bunu söyle
+            const restored = await restore();
+            if (!restored.isPro) {
+              throw new Error(t.paywall.otherAccount);
+            }
+          } else if (kind === 'other_account') {
+            throw new Error(t.paywall.otherAccount);
+          } else if (kind === 'pending') {
+            throw new Error(t.paywall.paymentPending);
+          } else {
+            // Hata yoksa ödeme alınmış ama yetki henüz doğrulanamamış olabilir
+            throw new Error(result.error?.message ?? t.paywall.purchaseNotVerified);
+          }
         }
 
         showModal({
@@ -176,7 +191,13 @@ export const PaywallScreen: React.FC = () => {
     setIsProcessing(true);
     try {
       const res = await restore();
-      if (res.isPro || hasActiveSubscription) {
+      if (!res.isPro && getPurchaseErrorKind(res.error) === 'other_account') {
+        showModal({
+          title: t.paywall.restorePurchases,
+          message: t.paywall.otherAccount,
+          actions: [{ label: t.common.ok, style: 'default', onPress: hideModal }],
+        });
+      } else if (res.isPro || hasActiveSubscription) {
         showModal({
           title: t.paywall.restorePurchases,
           message: t.paywall.subscribedSuccess,

@@ -13,7 +13,14 @@ import { tokens } from '../theme/tokens';
 import { useI18n } from '../i18n';
 import { AppButton, AppModal, BackButton, LoadingView } from '../components/ui';
 import { VerifiedBadge, VERIFIED_BLUE } from '../components/ui/VerifiedBadge';
-import { getBlueTickStoreProduct, hasBlueTickPurchase, purchaseStoreProduct, restorePurchases } from '../lib/purchases';
+import {
+  getBlueTickStoreProduct,
+  getPurchaseErrorKind,
+  hasBlueTickPurchase,
+  prepareRevenueCatForUser,
+  purchaseStoreProduct,
+  restorePurchases,
+} from '../lib/purchases';
 import { getBlueTickStatus, blueTickKeys } from '../api/blueTickApi';
 import { profileKeys } from '../hooks/useProfile';
 
@@ -50,7 +57,8 @@ export const BlueTickScreen: React.FC = () => {
   useEffect(() => {
     mountedRef.current = true;
     if (Platform.OS === 'android') {
-      getBlueTickStoreProduct()
+      (user?.id ? prepareRevenueCatForUser(user.id) : Promise.resolve())
+        .then(() => getBlueTickStoreProduct())
         .then((p) => mountedRef.current && setProduct(p))
         .finally(() => mountedRef.current && setIsProductLoading(false));
     }
@@ -85,14 +93,48 @@ export const BlueTickScreen: React.FC = () => {
     });
   };
 
+  const showMessage = (message: string) => {
+    show({ title: s.title, message, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
+  };
+
+  // Google "bu hesap ürüne zaten sahip" dedi: alım bu Censal hesabına aitse geri yükleyip tiki
+  // aç; başka bir Censal hesabına aitse (RevenueCat ilk alan hesapta tutuyor) bunu söyle.
+  const resolveAlreadyOwned = async () => {
+    const { customerInfo, error } = await restorePurchases();
+    const ownedHere = !error && hasBlueTickPurchase(customerInfo);
+    if (!ownedHere) {
+      showMessage(s.otherAccount);
+      return;
+    }
+    if (await waitForTick()) {
+      showResult(true);
+    } else {
+      // Alım bu hesapta ama tik henüz gelmedi (webhook gecikmesi)
+      showResult(false);
+    }
+  };
+
   const handleBuy = async () => {
     if (!product || busy) return;
     setBusy('buy');
     try {
       const { customerInfo, userCancelled, error } = await purchaseStoreProduct(product);
       if (userCancelled) return;
+      const kind = getPurchaseErrorKind(error);
+      if (kind === 'already_owned') {
+        await resolveAlreadyOwned();
+        return;
+      }
+      if (kind === 'other_account') {
+        showMessage(s.otherAccount);
+        return;
+      }
+      if (kind === 'pending') {
+        showMessage(s.paymentPending);
+        return;
+      }
       if (error || !customerInfo) {
-        show({ title: s.title, message: s.failed, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
+        showMessage(s.failed);
         return;
       }
       showResult(await waitForTick());
@@ -106,9 +148,13 @@ export const BlueTickScreen: React.FC = () => {
     setBusy('restore');
     try {
       const { customerInfo, error } = await restorePurchases();
+      if (getPurchaseErrorKind(error) === 'other_account') {
+        showMessage(s.otherAccount);
+        return;
+      }
       // Geri yüklenecek bir mavi tik alımı yoksa "ödemen alındı" deme
       if (error || !hasBlueTickPurchase(customerInfo)) {
-        show({ title: s.title, message: s.restoreNotFound, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
+        showMessage(s.restoreNotFound);
         return;
       }
       // Geri yükleme RevenueCat'e mevcut satın alımı yeniden bildirir; webhook tiki açar.
@@ -118,7 +164,7 @@ export const BlueTickScreen: React.FC = () => {
       if (ok) {
         showResult(true);
       } else {
-        show({ title: s.title, message: s.restoreNotFound, actions: [{ label: t.common.ok, style: 'default', onPress: hide }] });
+        showMessage(s.restoreNotFound);
       }
     } finally {
       if (mountedRef.current) setBusy(null);
