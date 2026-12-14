@@ -569,6 +569,7 @@ export const en: TranslationStructure = {
     restoreNotFound: 'No blue tick purchase was found to restore on this account.',
     otherAccount: 'A blue tick was already purchased with this Google account for another Censal account. The blue tick stays on that account.',
     paymentPending: 'Your payment is pending. Your blue tick will be activated automatically once it is approved.',
+    ownedInactive: 'This account has a blue tick purchase on record, but the tick is not active right now. Please contact support for help.',
     unavailable: 'The blue tick cannot be purchased right now. Please try again later.',
     failed: 'The purchase could not be completed. Please try again.',
   },

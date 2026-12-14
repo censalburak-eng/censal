@@ -109,8 +109,9 @@ export const BlueTickScreen: React.FC = () => {
     if (await waitForTick()) {
       showResult(true);
     } else {
-      // Alım bu hesapta ama tik henüz gelmedi (webhook gecikmesi)
-      showResult(false);
+      // Alım bu hesapta kayıtlı ama tik kapalı (ör. yönetim kaldırdı); webhook yeniden gelmez,
+      // bu yüzden "birkaç dakika içinde görünecek" denmez
+      showMessage(s.ownedInactive);
     }
   };
 

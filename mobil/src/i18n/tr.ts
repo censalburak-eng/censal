@@ -569,6 +569,7 @@ export const tr: TranslationStructure = {
     restoreNotFound: 'Bu hesapta geri yüklenecek bir mavi tik satın alımı bulunamadı.',
     otherAccount: 'Bu Google hesabıyla mavi tik daha önce başka bir Censal hesabı için alınmış. Mavi tik o hesapta kalır.',
     paymentPending: 'Ödemen onay bekliyor. Onaylandığında mavi tikin otomatik olarak açılır.',
+    ownedInactive: 'Bu hesabın mavi tik alımı kayıtlı ama tik şu an açık değil. Yardım için destek ile iletişime geçebilirsin.',
     unavailable: 'Mavi tik şu an satın alınamıyor. Lütfen daha sonra tekrar dene.',
     failed: 'Satın alım tamamlanamadı. Lütfen tekrar dene.',
   },

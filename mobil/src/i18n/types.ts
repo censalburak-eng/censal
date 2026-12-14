@@ -471,6 +471,7 @@ export type TranslationStructure = {
     restoreNotFound: string;
     otherAccount: string;
     paymentPending: string;
+    ownedInactive: string;
     unavailable: string;
     failed: string;
   };
